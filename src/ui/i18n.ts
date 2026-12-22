@@ -49,6 +49,10 @@ export interface I18nPack {
   timeSectionLabel: string;
   cloudSectionLabel: string;
   tempSectionLabel: string;
+  conditionSectionLabel: string;
+  intensitySectionLabel: string;
+  windSectionLabel: string;
+  specialSectionLabel: string;
   timePresetDawn: string;
   timePresetSunrise: string;
   timePresetNoon: string;
@@ -112,6 +116,10 @@ export const I18N: Record<Lang, I18nPack> = {
     timeSectionLabel: '시간대 시뮬레이션',
     cloudSectionLabel: '운량 / 흐림도',
     tempSectionLabel: '기온',
+    conditionSectionLabel: '날씨 상태',
+    intensitySectionLabel: '강도',
+    windSectionLabel: '바람 세기',
+    specialSectionLabel: '특수 기상 효과',
     timePresetDawn: '새벽',
     timePresetSunrise: '일출',
     timePresetNoon: '정오',
@@ -185,6 +193,10 @@ export const I18N: Record<Lang, I18nPack> = {
     timeSectionLabel: 'Time of day',
     cloudSectionLabel: 'Cloud cover / overcast',
     tempSectionLabel: 'Temperature',
+    conditionSectionLabel: 'Weather condition',
+    intensitySectionLabel: 'Intensity',
+    windSectionLabel: 'Wind presets',
+    specialSectionLabel: 'Special phenomena',
     timePresetDawn: 'Dawn',
     timePresetSunrise: 'Sunrise',
     timePresetNoon: 'Noon',

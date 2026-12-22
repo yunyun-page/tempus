@@ -49,6 +49,30 @@ function fmtClock(minutes: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+type SliderKind = 'time' | 'cloud' | 'temp';
+
+function formatSliderValueText(kind: SliderKind, value: number): string {
+  switch (kind) {
+    case 'time':
+      return fmtClock(value);
+    case 'cloud':
+      return `${value}%`;
+    case 'temp':
+      return `${value}°C`;
+  }
+}
+
+function syncSliderReadout(
+  slider: HTMLInputElement | null,
+  label: Element | null,
+  kind: SliderKind,
+  value: number,
+): void {
+  const valueText = formatSliderValueText(kind, value);
+  slider?.setAttribute('aria-valuetext', valueText);
+  if (label) label.textContent = valueText;
+}
+
 export interface WeatherTestCallbacks {
   onChangeOverride: (override: WeatherOverride | null) => void;
   onTriggerLightning: () => void;
@@ -214,6 +238,9 @@ export class WeatherTestPanel {
     const timeSliderValue = Math.round((((this.override?.timeHour ?? 12.07) % 24) + 24) % 24 * 60);
     const cloudSliderValue = Math.round(this.override?.cloudCover ?? 60);
     const tempSliderValue = Math.round(this.override?.temperatureC ?? 20);
+    const timeValueText = formatSliderValueText('time', timeSliderValue);
+    const cloudValueText = formatSliderValueText('cloud', cloudSliderValue);
+    const tempValueText = formatSliderValueText('temp', tempSliderValue);
     const timeButtons = TIME_PRESETS.map((preset) => {
       const isActive = this.override?.timeHour === preset.hour;
       return `
@@ -259,8 +286,8 @@ export class WeatherTestPanel {
         </button>
       </div>
 
-      <div class="mt-3">
-        <div class="test-section-label">${pack.timeSectionLabel}</div>
+      <fieldset class="mt-3">
+        <legend class="test-section-label">${pack.timeSectionLabel}</legend>
         <div class="grid grid-cols-5 gap-1.5">
           ${timeButtons}
         </div>
@@ -272,15 +299,16 @@ export class WeatherTestPanel {
             max="1439"
             step="15"
             value="${timeSliderValue}"
+            aria-valuetext="${timeValueText}"
             class="test-slider flex-1"
             aria-label="${pack.timeSectionLabel}"
           />
-          <span id="weather-test-time-label" class="test-slider-value">${fmtClock(timeSliderValue)}</span>
+          <span id="weather-test-time-label" class="test-slider-value">${timeValueText}</span>
         </div>
-      </div>
+      </fieldset>
 
-      <div class="mt-3 pt-3 test-section">
-        <div class="test-section-label">${pack.cloudSectionLabel}</div>
+      <fieldset class="mt-3 pt-3 test-section">
+        <legend class="test-section-label">${pack.cloudSectionLabel}</legend>
         <div class="flex items-center gap-2">
           <input
             id="weather-test-cloud-slider"
@@ -289,15 +317,16 @@ export class WeatherTestPanel {
             max="100"
             step="1"
             value="${cloudSliderValue}"
+            aria-valuetext="${cloudValueText}"
             class="test-slider flex-1"
             aria-label="${pack.cloudSectionLabel}"
           />
-          <span id="weather-test-cloud-label" class="test-slider-value">${cloudSliderValue}%</span>
+          <span id="weather-test-cloud-label" class="test-slider-value">${cloudValueText}</span>
         </div>
-      </div>
+      </fieldset>
 
-      <div class="mt-3 pt-3 test-section">
-        <div class="test-section-label">${pack.tempSectionLabel}</div>
+      <fieldset class="mt-3 pt-3 test-section">
+        <legend class="test-section-label">${pack.tempSectionLabel}</legend>
         <div class="grid grid-cols-4 gap-1.5">
           ${tempButtons}
         </div>
@@ -309,30 +338,37 @@ export class WeatherTestPanel {
             max="40"
             step="1"
             value="${tempSliderValue}"
+            aria-valuetext="${tempValueText}"
             class="test-slider flex-1"
             aria-label="${pack.tempSectionLabel}"
           />
-          <span id="weather-test-temp-label" class="test-slider-value">${tempSliderValue}°C</span>
+          <span id="weather-test-temp-label" class="test-slider-value">${tempValueText}</span>
         </div>
-      </div>
+      </fieldset>
 
-      <div class="mt-3 grid grid-cols-3 gap-1.5">
-        ${conditionButtons}
-      </div>
+      <fieldset class="mt-3">
+        <legend class="sr-only">${pack.conditionSectionLabel}</legend>
+        <div class="grid grid-cols-3 gap-1.5">
+          ${conditionButtons}
+        </div>
+      </fieldset>
 
-      <div class="test-intensity-row mt-3 pt-3 flex items-center justify-between gap-2" data-disabled="${intensityDisabled ? 'true' : 'false'}">
-        <div class="flex items-center gap-1.5 flex-1">
+      <fieldset class="test-intensity-row mt-3 pt-3" data-disabled="${intensityDisabled ? 'true' : 'false'}">
+        <legend class="sr-only">${pack.intensitySectionLabel}</legend>
+        <div class="flex items-center gap-1.5">
           ${intensityButtons}
         </div>
-      </div>
+      </fieldset>
 
-      <div class="test-intensity-row mt-3 pt-3">
+      <fieldset class="test-intensity-row mt-3 pt-3">
+        <legend class="sr-only">${pack.windSectionLabel}</legend>
         <div class="grid grid-cols-4 gap-1.5">
           ${windButtons}
         </div>
-      </div>
+      </fieldset>
 
-      <div class="test-intensity-row mt-3 pt-3">
+      <fieldset class="test-intensity-row mt-3 pt-3">
+        <legend class="sr-only">${pack.specialSectionLabel}</legend>
         <div class="grid grid-cols-3 gap-1.5">
           ${specialButtons}
           <button
@@ -344,7 +380,7 @@ export class WeatherTestPanel {
             ${pack.glassToggleLabel}
           </button>
         </div>
-      </div>
+      </fieldset>
 
       <div class="mt-2">
         <button
@@ -429,31 +465,34 @@ export class WeatherTestPanel {
 
     const timeSlider = this.container.querySelector<HTMLInputElement>('#weather-test-time-slider');
     const timeLabel = this.container.querySelector('#weather-test-time-label');
+    syncSliderReadout(timeSlider, timeLabel, 'time', timeSliderValue);
     timeSlider?.addEventListener('input', () => {
       const mins = Number(timeSlider.value);
       this.override = this.withPatch({ timeHour: mins / 60 });
       this.callbacks.onChangeOverride(this.override);
-      if (timeLabel) timeLabel.textContent = fmtClock(mins);
+      syncSliderReadout(timeSlider, timeLabel, 'time', mins);
       syncLiveBtn();
     });
 
     const cloudSlider = this.container.querySelector<HTMLInputElement>('#weather-test-cloud-slider');
     const cloudLabel = this.container.querySelector('#weather-test-cloud-label');
+    syncSliderReadout(cloudSlider, cloudLabel, 'cloud', cloudSliderValue);
     cloudSlider?.addEventListener('input', () => {
       const value = Number(cloudSlider.value);
       this.override = this.withPatch({ cloudCover: value });
       this.callbacks.onChangeOverride(this.override);
-      if (cloudLabel) cloudLabel.textContent = `${value}%`;
+      syncSliderReadout(cloudSlider, cloudLabel, 'cloud', value);
       syncLiveBtn();
     });
 
     const tempSlider = this.container.querySelector<HTMLInputElement>('#weather-test-temp-slider');
     const tempLabel = this.container.querySelector('#weather-test-temp-label');
+    syncSliderReadout(tempSlider, tempLabel, 'temp', tempSliderValue);
     tempSlider?.addEventListener('input', () => {
       const value = Number(tempSlider.value);
       this.override = this.withPatch({ temperatureC: value });
       this.callbacks.onChangeOverride(this.override);
-      if (tempLabel) tempLabel.textContent = `${value}°C`;
+      syncSliderReadout(tempSlider, tempLabel, 'temp', value);
       syncLiveBtn();
     });
 
