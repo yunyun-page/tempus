@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+﻿import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WORLD_CITIES } from '../../engine/cities';
 import { GlobeModal } from '../globeModal';
-import { I18N } from '../i18n';
+import { I18N, type Lang } from '../i18n';
 
 class FakeElement {
   id = '';
@@ -253,7 +253,7 @@ describe('GlobeModal', () => {
     expect(parisPill.dataset.selected).toBe('true');
     expect(parisPill.getAttribute('aria-pressed')).toBe('true');
     expect(parisPin.getAttribute('aria-pressed')).toBe('true');
-    expect(parisPill.getAttribute('aria-label')).toMatch(/^Paris \(\d{2}:\d{2}\)$/);
+    expect(parisPill.getAttribute('aria-label')).toMatch(/^Paris \d{2}:\d{2}$/);
     expect(seoulPill.dataset.selected).toBe('false');
     expect(seoulPill.getAttribute('aria-pressed')).toBe('false');
   });
@@ -304,4 +304,26 @@ describe('GlobeModal', () => {
     expect(parisPill.dataset.highlighted).toBe('false');
     expect(parisPin.dataset.highlighted).toBe('false');
   });
+
+  // From PR #7: localized, visible-text-matching accessible names without parentheses.
+  for (const lang of ['ko', 'en'] as Lang[]) {
+    it(`aligns city pin aria-labels with visible labels and labels #globe-close-btn in ${lang}`, () => {
+      const { modal, container } = setupModalDom();
+      modal.open(lang, 'seoul');
+
+      const closeBtn = container.querySelector('#globe-close-btn')!;
+      expect(closeBtn.getAttribute('aria-label')).toBe(I18N[lang].globeCloseLabel);
+      expect(closeBtn.getAttribute('aria-label')).toContain('ESC');
+
+      for (const city of WORLD_CITIES) {
+        const pin = container.querySelector(`.city-pin-btn[data-city-id="${city.id}"]`)!;
+        const label = pin.querySelector('.city-pin-name')!;
+        const time = pin.querySelector('.city-pin-time')!;
+        const ariaLabel = pin.getAttribute('aria-label')!;
+        expect(ariaLabel).toBe(`${label.textContent} ${time.textContent}`);
+        expect(ariaLabel).not.toContain('(');
+        expect(ariaLabel).not.toContain(')');
+      }
+    });
+  }
 });

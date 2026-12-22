@@ -82,6 +82,7 @@ export class GlobeModal {
   private subtitleEl: HTMLElement | null = null;
   private myLocationLabelEl: HTMLElement | null = null;
   private closeLabelEl: HTMLElement | null = null;
+  private closeBtnEl: HTMLElement | null = null;
   private pillBarEl: HTMLElement | null = null;
   private cityRefs: CityControlRefs[] = [];
 
@@ -186,6 +187,8 @@ export class GlobeModal {
   private ensureRendered(): void {
     if (this.isRendered) return;
 
+    const pack = I18N[this.lang];
+
     const labelPosMap: Record<string, 'top' | 'bottom' | 'left' | 'right'> = {
       london: 'left',
       paris: 'bottom',
@@ -260,6 +263,7 @@ export class GlobeModal {
               type="button"
               id="globe-close-btn"
               class="obs-trigger-btn inline-flex flex-col items-center justify-center gap-1 px-1 py-1 text-xs font-mono cursor-pointer"
+              aria-label="${pack.globeCloseLabel}"
             >
               <span id="globe-close-label"></span>
               <span class="obs-trigger-indicator" aria-hidden="true"></span>
@@ -284,6 +288,7 @@ export class GlobeModal {
     this.subtitleEl = this.container.querySelector<HTMLElement>('#globe-modal-subtitle');
     this.myLocationLabelEl = this.container.querySelector<HTMLElement>('#globe-my-location-label');
     this.closeLabelEl = this.container.querySelector<HTMLElement>('#globe-close-label');
+    this.closeBtnEl = this.container.querySelector<HTMLElement>('#globe-close-btn');
     this.pillBarEl = this.container.querySelector<HTMLElement>('#globe-city-pills');
 
     this.container.querySelector('#globe-close-btn')?.addEventListener('click', () => {
@@ -363,6 +368,7 @@ export class GlobeModal {
     if (this.subtitleEl) this.subtitleEl.textContent = pack.globeSubtitle;
     if (this.myLocationLabelEl) this.myLocationLabelEl.textContent = pack.globeMyLocation;
     if (this.closeLabelEl) this.closeLabelEl.textContent = pack.globeClose;
+    this.closeBtnEl?.setAttribute('aria-label', pack.globeCloseLabel);
     if (this.pillBarEl) this.pillBarEl.setAttribute('aria-label', pack.globeCityListLabel);
 
     for (const ref of this.cityRefs) {
@@ -370,7 +376,7 @@ export class GlobeModal {
       const isSelected = this.selectedId === ref.city.id;
       const selectedAttr = isSelected ? 'true' : 'false';
       const label = ref.city.name[this.lang];
-      const ariaLabel = `${label} (${local.formattedHM})`;
+      const ariaLabel = `${label} ${local.formattedHM}`;
 
       ref.pinBtn.dataset.selected = selectedAttr;
       ref.pinBtn.setAttribute('aria-pressed', selectedAttr);

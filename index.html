@@ -268,7 +268,12 @@
 
             <div class="hud-divider" aria-hidden="true"></div>
 
-            <dl id="hud-weather-grid" class="weather-mini-grid" aria-label="날씨">
+            <dl
+              id="hud-weather-grid"
+              class="weather-mini-grid"
+              role="region"
+              aria-label="현재 날씨"
+            >
               <!-- Populated dynamically: label-over-value mini columns -->
             </dl>
 
@@ -353,8 +358,8 @@
               type="button"
               id="autohide-toggle-btn"
               class="chrome-icon-btn"
-              aria-label="자동 숨김 켜짐"
-              title="자동 숨김 켜짐"
+              aria-label="자동 숨김 켜짐 5s"
+              title="자동 숨김 켜짐 5s"
               aria-pressed="true"
               data-active="true"
             >
@@ -523,6 +528,15 @@
     <div id="manual-hide-hint" aria-hidden="true">
       <span id="manual-hide-hint-label">화면 더블클릭 또는 Esc 키로 UI 표시</span>
     </div>
+
+    <!-- Shared polite live region for copy confirmations and weather sync status -->
+    <div
+      id="sr-status-region"
+      class="sr-only"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    ></div>
 
     <!-- App update toast: shown briefly after an automatic update reload -->
     <div id="app-update-toast" role="status" aria-live="polite">

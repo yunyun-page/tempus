@@ -29,6 +29,9 @@ export interface I18nPack {
   globeMyLocation: string;
   globeClose: string;
   globeCityListLabel: string;
+  globeCloseLabel: string;
+  weatherRecovered: (timeStr: string) => string;
+  swatchCopiedAnnouncement: (hex: string) => string;
   zenToggleLabel: string;
   fullscreenToggleLabel: string;
   shareLabel: string;
@@ -78,7 +81,7 @@ export const I18N: Record<Lang, I18nPack> = {
     docTitle: 'Tempus · 실시간 하늘과 날씨',
     hubLinkLabel: '윤윤 서비스 허브로 이동',
     languageGroupLabel: '언어 선택',
-    weatherGridLabel: '날씨',
+    weatherGridLabel: '현재 날씨',
     loadingWeather: '실시간 날씨 동기화 중...',
     weatherError: '실시간 날씨를 불러오지 못했습니다. 잠시 후 다시 시도합니다.',
     sunriseLabel: '일출',
@@ -101,6 +104,9 @@ export const I18N: Record<Lang, I18nPack> = {
     globeMyLocation: '현재 위치로',
     globeClose: 'ESC',
     globeCityListLabel: '세계 주요 도시 목록',
+    globeCloseLabel: '세계 도시 선택 닫기 ESC',
+    weatherRecovered: (t) => `실시간 날씨 동기화가 복구되었습니다 (${t})`,
+    swatchCopiedAnnouncement: (hex) => `${hex} 복사됨`,
     zenToggleLabel: 'UI 숨기기',
     fullscreenToggleLabel: '전체화면',
     shareLabel: '공유하기',
@@ -160,7 +166,7 @@ export const I18N: Record<Lang, I18nPack> = {
     docTitle: 'Tempus · Real-Time Sky & Weather',
     hubLinkLabel: 'Go to Yunyun Service Hub',
     languageGroupLabel: 'Language',
-    weatherGridLabel: 'Weather',
+    weatherGridLabel: 'Current weather',
     loadingWeather: 'Syncing live weather...',
     weatherError: 'Could not load live weather. Please try again shortly.',
     sunriseLabel: 'Sunrise',
@@ -183,6 +189,9 @@ export const I18N: Record<Lang, I18nPack> = {
     globeMyLocation: 'My Location',
     globeClose: 'ESC',
     globeCityListLabel: 'World cities list',
+    globeCloseLabel: 'Close world cities modal ESC',
+    weatherRecovered: (t) => `Live weather sync restored (${t})`,
+    swatchCopiedAnnouncement: (hex) => `${hex} copied`,
     zenToggleLabel: 'Hide UI',
     fullscreenToggleLabel: 'Fullscreen',
     shareLabel: 'Share',
