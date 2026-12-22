@@ -1,21 +1,58 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18N, type Lang } from '../i18n';
 import { WeatherTestPanel, type WeatherOverride } from '../weatherTestPanel';
 
-class FakeControl {
+function camelCase(attr: string): string {
+  return attr.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+class FakeElement {
+  tagName: string;
   id = '';
-  value = '';
-  textContent = '';
-  disabled = false;
+  className = '';
   dataset: Record<string, string> = {};
   attrs: Record<string, string> = {};
+  disabled = false;
+  value = '';
+  textContent = '';
   listeners: Record<string, Array<() => void>> = {};
+  hidden = true;
+  private _innerHTML = '';
+  innerHTMLSetCount = 0;
+  nodes: FakeElement[] = [];
+  private onFocus?: (el: FakeElement) => void;
 
+  classList = {
+    toggle: (cls: string, force?: boolean) => {
+      if (cls === 'hidden') {
+        this.hidden = typeof force === 'boolean' ? force : !this.hidden;
+      }
+    },
+  };
+
+  constructor(tagName = 'div', onFocus?: (el: FakeElement) => void) {
+    this.tagName = tagName.toLowerCase();
+    this.onFocus = onFocus;
+  }
+  get innerHTML(): string {
+    return this._innerHTML;
+  }
+  set innerHTML(html: string) {
+    this.innerHTMLSetCount += 1;
+    this._innerHTML = html;
+    this.nodes = parseNodes(html, this.onFocus);
+  }
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value;
+    if (name === 'id') this.id = value;
+    if (name === 'class') this.className = value;
+    if (name === 'value') this.value = value;
+    if (name.startsWith('data-')) {
+      this.dataset[camelCase(name.slice(5))] = value;
+    }
   }
   getAttribute(name: string): string | null {
-    return this.attrs[name] ?? null;
+    return name in this.attrs ? this.attrs[name] : null;
   }
   removeAttribute(name: string): void {
     delete this.attrs[name];
@@ -24,80 +61,91 @@ class FakeControl {
     if (!this.listeners[type]) this.listeners[type] = [];
     this.listeners[type].push(fn);
   }
-  dispatch(type: string): void {
-    for (const fn of this.listeners[type] ?? []) fn();
+  click(): void {
+    if (this.disabled) return;
+    this.focus();
+    for (const fn of this.listeners.click ?? []) fn();
   }
-}
-
-class FakePanelContainer {
-  private _innerHTML = '';
-  attrs: Record<string, string> = {};
-  renderCount = 0;
-  classList = {
-    hidden: true,
-    toggle: (cls: string, force?: boolean) => {
-      if (cls === 'hidden') {
-        this.classList.hidden = typeof force === 'boolean' ? force : !this.classList.hidden;
-      }
-    },
-  };
-  private controls = new Map<string, FakeControl>();
-
-  setAttribute(name: string, value: string): void {
-    this.attrs[name] = value;
+  dispatchInput(nextValue: string): void {
+    this.value = nextValue;
+    for (const fn of this.listeners.input ?? []) fn();
   }
-  getAttribute(name: string): string | null {
-    return this.attrs[name] ?? null;
-  }
-
-  get innerHTML(): string {
-    return this._innerHTML;
-  }
-
-  set innerHTML(html: string) {
-    this._innerHTML = html;
-    this.renderCount += 1;
-    this.controls.clear();
-
-    // Parse slider inputs and their readout spans so input listeners can be exercised directly.
-    for (const id of [
-      'weather-test-live-btn',
-      'weather-test-time-slider',
-      'weather-test-time-label',
-      'weather-test-cloud-slider',
-      'weather-test-cloud-label',
-      'weather-test-temp-slider',
-      'weather-test-temp-label',
-      'weather-test-glass-toggle',
-      'weather-test-strike-btn',
-    ]) {
-      const ctrl = new FakeControl();
-      ctrl.id = id;
-      const tagMatch = html.match(new RegExp(`<[^>]*id="${id}"[^>]*>`));
-      if (tagMatch) {
-        const valMatch = tagMatch[0].match(/value="([^"]*)"/);
-        if (valMatch) ctrl.value = valMatch[1];
-        const vtMatch = tagMatch[0].match(/aria-valuetext="([^"]*)"/);
-        if (vtMatch) ctrl.attrs['aria-valuetext'] = vtMatch[1];
-      }
-      const spanMatch = html.match(new RegExp(`<span id="${id}"[^>]*>([^<]*)</span>`));
-      if (spanMatch) ctrl.textContent = spanMatch[1];
-      this.controls.set(`#${id}`, ctrl);
+  focus(): void {
+    if (!this.disabled) {
+      this.onFocus?.(this);
     }
   }
-
-  querySelector(selector: string): FakeControl | null {
-    return this.controls.get(selector) ?? null;
+  matchesSelector(selector: string): boolean {
+    const parts = selector.split(',').map((s) => s.trim());
+    return parts.some((part) => {
+      if (part === 'button:not(:disabled)') {
+        return this.tagName === 'button' && !this.disabled;
+      }
+      if (part === 'input:not(:disabled)') {
+        return this.tagName === 'input' && !this.disabled;
+      }
+      if (part.startsWith('#')) {
+        return this.id === part.slice(1);
+      }
+      if (part.startsWith('.')) {
+        return this.className.split(/\s+/).includes(part.slice(1));
+      }
+      const attrEq = part.match(/^\[([a-z0-9-]+)="([^"]+)"\]$/i);
+      if (attrEq) {
+        return this.attrs[attrEq[1]] === attrEq[2];
+      }
+      const attrPresence = part.match(/^\[([a-z0-9-]+)\]$/i);
+      if (attrPresence) {
+        return attrPresence[1] in this.attrs;
+      }
+      return false;
+    });
   }
-  querySelectorAll(): FakeControl[] {
-    return [];
+  querySelector(selector: string): FakeElement | null {
+    return this.nodes.find((n) => n.matchesSelector(selector)) ?? null;
+  }
+  querySelectorAll(selector: string): FakeElement[] {
+    return this.nodes.filter((n) => n.matchesSelector(selector));
   }
 }
 
-function createPanel() {
-  const container = new FakePanelContainer();
-  const toggleBtn = new FakeControl();
-  const onChangeOverride = vi.fn<(override: WeatherOverride | null) => void>();
+function parseNodes(html: string, onFocus?: (el: FakeElement) => void): FakeElement[] {
+  const nodes: FakeElement[] = [];
+  // #15 semantic markup adds <fieldset> and <legend> elements.
+  const tagRegex = /<(h2|div|button|input|span|fieldset|legend)\b([^>]*?)\/?\s*>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = tagRegex.exec(html)) !== null) {
+    const el = new FakeElement(match[1], onFocus);
+    const attrStr = match[2];
+    const attrRegex = /([a-z0-9-]+)(?:="([^"]*)")?/gi;
+    let attrMatch: RegExpExecArray | null;
+    while ((attrMatch = attrRegex.exec(attrStr)) !== null) {
+      const name = attrMatch[1];
+      const val = attrMatch[2];
+      if (name === 'disabled') {
+        el.disabled = true;
+      } else if (val !== undefined) {
+        el.setAttribute(name, val);
+      }
+    }
+    nodes.push(el);
+  }
+  return nodes;
+}
+
+function createHarness() {
+  const fakeDocument: { activeElement: FakeElement | null } = { activeElement: null };
+  const setFocus = (el: FakeElement) => {
+    fakeDocument.activeElement = el;
+  };
+  vi.stubGlobal('document', fakeDocument);
+
+  const container = new FakeElement('div', setFocus);
+  const toggleBtn = new FakeElement('button', setFocus);
+  let lastOverride: WeatherOverride | null = null;
+  const onChangeOverride = vi.fn((next: WeatherOverride | null) => {
+    lastOverride = next;
+  });
   const onTriggerLightning = vi.fn();
 
   const panel = new WeatherTestPanel(
@@ -106,39 +154,145 @@ function createPanel() {
     { onChangeOverride, onTriggerLightning },
   );
 
-  return { container, toggleBtn, panel, onChangeOverride, onTriggerLightning };
+  return {
+    panel,
+    container,
+    toggleBtn,
+    fakeDocument,
+    onChangeOverride,
+    onTriggerLightning,
+    getLastOverride: () => lastOverride,
+  };
 }
 
-// From PR #10: container aria-label must be localized from I18N.testPanelTitle even while closed.
-it('updates container aria-label from I18N.testPanelTitle even while closed', () => {
-  const { container, panel } = createPanel();
+describe('WeatherTestPanel', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
 
-  panel.update('ko', null);
-  expect(container.getAttribute('aria-label')).toBe(I18N.ko.testPanelTitle);
-  expect(container.innerHTML).toBe('');
+  // From PR #10: container aria-label must be localized even while closed.
+  it('updates container aria-label from I18N.testPanelTitle even while closed', () => {
+    const { panel, container } = createHarness();
+    panel.update('ko', null);
+    expect(container.getAttribute('aria-label')).toBe(I18N.ko.testPanelTitle);
+    expect(container.innerHTMLSetCount).toBe(0);
 
-  panel.update('en', null);
-  expect(container.getAttribute('aria-label')).toBe(I18N.en.testPanelTitle);
-  expect(container.innerHTML).toBe('');
-});
+    panel.update('en', null);
+    expect(container.getAttribute('aria-label')).toBe(I18N.en.testPanelTitle);
+    expect(container.innerHTMLSetCount).toBe(0);
+  });
 
-// From PR #15: semantic fieldsets, legends, and slider aria-valuetext.
-describe('WeatherTestPanel semantic markup and slider aria-valuetext', () => {
+  it('mounts once on first open and preserves DOM node identity and focus across interactions', () => {
+    const { panel, container, fakeDocument } = createHarness();
+    panel.update('ko', null);
+    expect(container.innerHTMLSetCount).toBe(0);
+
+    panel.toggle(true);
+    expect(container.innerHTMLSetCount).toBe(1);
+
+    const rainBtn = container.querySelector('[data-test-cond="rain"]')!;
+    expect(rainBtn).not.toBeNull();
+
+    rainBtn.click();
+    expect(container.innerHTMLSetCount).toBe(1);
+    expect(container.querySelector('[data-test-cond="rain"]')).toBe(rainBtn);
+    expect(fakeDocument.activeElement).toBe(rainBtn);
+    expect(rainBtn.dataset.active).toBe('true');
+    expect(rainBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Closing and reopening does not remount
+    panel.toggle(false);
+    panel.toggle(true);
+    expect(container.innerHTMLSetCount).toBe(1);
+    expect(container.querySelector('[data-test-cond="rain"]')).toBe(rainBtn);
+  });
+
+  it('natively disables all intensity buttons under clear skies and re-enables them under rain', () => {
+    const { panel, container } = createHarness();
+    panel.toggle(true);
+
+    const clearBtn = container.querySelector('[data-test-cond="clear"]')!;
+    const rainBtn = container.querySelector('[data-test-cond="rain"]')!;
+    const intensityBtns = container.querySelectorAll('[data-test-intensity]');
+    expect(intensityBtns).toHaveLength(3);
+
+    clearBtn.click();
+    for (const btn of intensityBtns) {
+      expect(btn.disabled).toBe(true);
+    }
+    // #15: the intensity fieldset also reflects the disabled state.
+    expect(container.querySelector('.test-intensity-row')!.dataset.disabled).toBe('true');
+
+    rainBtn.click();
+    for (const btn of intensityBtns) {
+      expect(btn.disabled).toBe(false);
+    }
+    expect(container.querySelector('.test-intensity-row')!.dataset.disabled).toBe('false');
+  });
+
+  it('keeps aria-pressed synchronized with data-active on every .test-chip-btn', () => {
+    const { panel, container } = createHarness();
+    panel.toggle(true);
+
+    const assertAllChipsSynced = () => {
+      const chips = container.querySelectorAll('.test-chip-btn');
+      expect(chips.length).toBeGreaterThan(20);
+      for (const chip of chips) {
+        const expected = chip.dataset.active === 'true' ? 'true' : 'false';
+        expect(chip.getAttribute('aria-pressed')).toBe(expected);
+      }
+    };
+
+    assertAllChipsSynced();
+
+    container.querySelector('[data-test-cond="rain"]')!.click();
+    assertAllChipsSynced();
+
+    container.querySelector('[data-special="storm"]')!.click();
+    assertAllChipsSynced();
+
+    container.querySelector('#weather-test-glass-toggle')!.click();
+    assertAllChipsSynced();
+
+    container.querySelector('#weather-test-live-btn')!.click();
+    assertAllChipsSynced();
+  });
+
+  it('moves focus to an enabled fallback control inside the panel when live button becomes disabled', () => {
+    const { panel, container, fakeDocument } = createHarness();
+    panel.toggle(true);
+
+    const rainBtn = container.querySelector('[data-test-cond="rain"]')!;
+    const liveBtn = container.querySelector('#weather-test-live-btn')!;
+    expect(liveBtn.disabled).toBe(true);
+
+    rainBtn.click();
+    expect(liveBtn.disabled).toBe(false);
+
+    liveBtn.click();
+    expect(liveBtn.disabled).toBe(true);
+    expect(liveBtn.getAttribute('aria-disabled')).toBe('true');
+    expect(fakeDocument.activeElement).not.toBe(liveBtn);
+    expect(fakeDocument.activeElement).not.toBeNull();
+    expect(container.nodes).toContain(fakeDocument.activeElement);
+    expect(fakeDocument.activeElement?.disabled).toBe(false);
+  });
+
+  // From PR #15: semantic fieldsets with localized legends.
   it.each<Lang>(['ko', 'en'])(
     'renders all 7 control sections inside <fieldset> with localized <legend> labels (%s)',
     (lang) => {
-      const { container, panel } = createPanel();
+      const { panel, container } = createHarness();
       panel.update(lang, null);
       panel.toggle(true);
 
       const html = container.innerHTML;
-      const fieldsets = html.match(/<fieldset\b/g) ?? [];
-      expect(fieldsets).toHaveLength(7);
+      expect(html.match(/<fieldset\b/g) ?? []).toHaveLength(7);
 
       const pack = I18N[lang];
-      expect(html).toContain(`<legend class="test-section-label">${pack.timeSectionLabel}</legend>`);
-      expect(html).toContain(`<legend class="test-section-label">${pack.cloudSectionLabel}</legend>`);
-      expect(html).toContain(`<legend class="test-section-label">${pack.tempSectionLabel}</legend>`);
+      expect(html).toContain(`<legend class="test-section-label" data-section-label="time">`);
+      expect(html).toContain(`<legend class="test-section-label" data-section-label="cloud">`);
+      expect(html).toContain(`<legend class="test-section-label" data-section-label="temp">`);
       expect(html).toContain(`<legend class="sr-only">${pack.conditionSectionLabel}</legend>`);
       expect(html).toContain(`<legend class="sr-only">${pack.intensitySectionLabel}</legend>`);
       expect(html).toContain(`<legend class="sr-only">${pack.windSectionLabel}</legend>`);
@@ -147,12 +301,35 @@ describe('WeatherTestPanel semantic markup and slider aria-valuetext', () => {
     },
   );
 
-  it('sets formatted aria-valuetext matching visible readouts on initial render and on input without re-rendering', () => {
-    const { container, panel, onChangeOverride } = createPanel();
-    panel.update('en', null);
+  it('updates visible labels and slider aria-labels in place on language switch', () => {
+    const { panel, container } = createHarness();
     panel.toggle(true);
 
-    expect(container.renderCount).toBe(1);
+    const rainBtn = container.querySelector('[data-test-cond="rain"]')!;
+    const titleEl = container.querySelector('.test-panel-title')!;
+    const timeSlider = container.querySelector('#weather-test-time-slider')!;
+    const cloudSlider = container.querySelector('#weather-test-cloud-slider')!;
+    const tempSlider = container.querySelector('#weather-test-temp-slider')!;
+    const strikeBtn = container.querySelector('#weather-test-strike-btn')!;
+
+    expect(titleEl.textContent).toBe(I18N.ko.testPanelTitle);
+    expect(rainBtn.textContent).toBe(I18N.ko.conditions.rain);
+    expect(timeSlider.getAttribute('aria-label')).toBe(I18N.ko.timeSectionLabel);
+
+    panel.update('en', null);
+    expect(container.innerHTMLSetCount).toBe(1);
+    expect(container.querySelector('[data-test-cond="rain"]')).toBe(rainBtn);
+    expect(titleEl.textContent).toBe(I18N.en.testPanelTitle);
+    expect(rainBtn.textContent).toBe(I18N.en.conditions.rain);
+    expect(timeSlider.getAttribute('aria-label')).toBe(I18N.en.timeSectionLabel);
+    expect(cloudSlider.getAttribute('aria-label')).toBe(I18N.en.cloudSectionLabel);
+    expect(tempSlider.getAttribute('aria-label')).toBe(I18N.en.tempSectionLabel);
+    expect(strikeBtn.textContent).toBe(`⚡ ${I18N.en.testStrikeBtn}`);
+  });
+
+  it('updates slider readouts, aria-valuetext, and override without remounting', () => {
+    const { panel, container, getLastOverride } = createHarness();
+    panel.toggle(true);
 
     const timeSlider = container.querySelector('#weather-test-time-slider')!;
     const timeLabel = container.querySelector('#weather-test-time-label')!;
@@ -161,42 +338,21 @@ describe('WeatherTestPanel semantic markup and slider aria-valuetext', () => {
     const tempSlider = container.querySelector('#weather-test-temp-slider')!;
     const tempLabel = container.querySelector('#weather-test-temp-label')!;
 
-    // Initial render values match visible readouts
-    expect(timeSlider.getAttribute('aria-valuetext')).toBe('12:04');
-    expect(timeLabel.textContent).toBe('12:04');
-    expect(cloudSlider.getAttribute('aria-valuetext')).toBe('60%');
-    expect(cloudLabel.textContent).toBe('60%');
-    expect(tempSlider.getAttribute('aria-valuetext')).toBe('20°C');
-    expect(tempLabel.textContent).toBe('20°C');
+    timeSlider.dispatchInput('360');
+    expect(timeLabel.textContent).toBe('06:00');
+    expect(timeSlider.getAttribute('aria-valuetext')).toBe('06:00');
+    expect(getLastOverride()?.timeHour).toBe(6);
 
-    // Continuous input events update aria-valuetext + readout without re-rendering
-    timeSlider.value = '390';
-    timeSlider.dispatch('input');
-    expect(timeSlider.getAttribute('aria-valuetext')).toBe('06:30');
-    expect(timeLabel.textContent).toBe('06:30');
-
-    cloudSlider.value = '85';
-    cloudSlider.dispatch('input');
-    expect(cloudSlider.getAttribute('aria-valuetext')).toBe('85%');
+    cloudSlider.dispatchInput('85');
     expect(cloudLabel.textContent).toBe('85%');
+    expect(cloudSlider.getAttribute('aria-valuetext')).toBe('85%');
+    expect(getLastOverride()?.cloudCover).toBe(85);
 
-    tempSlider.value = '-5';
-    tempSlider.dispatch('input');
-    expect(tempSlider.getAttribute('aria-valuetext')).toBe('-5°C');
+    tempSlider.dispatchInput('-5');
     expect(tempLabel.textContent).toBe('-5°C');
+    expect(tempSlider.getAttribute('aria-valuetext')).toBe('-5°C');
+    expect(getLastOverride()?.temperatureC).toBe(-5);
 
-    expect(container.renderCount).toBe(1);
-    expect(onChangeOverride).toHaveBeenCalledTimes(3);
-  });
-
-  it('preserves data-disabled on the intensity fieldset without setting native disabled', () => {
-    const { container, panel } = createPanel();
-    panel.update('en', { condition: 'clear', intensity: 'moderate' });
-    panel.toggle(true);
-
-    expect(container.innerHTML).toContain(
-      '<fieldset class="test-intensity-row mt-3 pt-3" data-disabled="true">',
-    );
-    expect(container.innerHTML).not.toMatch(/<fieldset[^>]*\sdisabled\b/);
+    expect(container.innerHTMLSetCount).toBe(1);
   });
 });

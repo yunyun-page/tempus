@@ -1001,8 +1001,8 @@ body[data-sky-tone='light'] #app-update-toast {
     color 0.16s ease;
 }
 
-.test-chip-btn:hover,
-.test-chip-btn:focus-visible {
+.test-chip-btn:not(:disabled):hover,
+.test-chip-btn:not(:disabled):focus-visible {
   background: rgba(255, 255, 255, 0.06);
   color: #f8fafc;
 }
@@ -1013,14 +1013,14 @@ body[data-sky-tone='light'] #app-update-toast {
   font-weight: 600;
 }
 
-.test-intensity-row {
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+/* Intensity is meaningless under clear skies */
+.test-chip-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
 }
 
-/* Intensity is meaningless under clear skies */
-.test-intensity-row[data-disabled='true'] {
-  opacity: 0.3;
-  pointer-events: none;
+.test-intensity-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 /* Lightning action: full-width bare text, warm amber on hover */
@@ -1060,6 +1060,7 @@ body[data-sky-tone='light'] #app-update-toast {
   border-radius: 0;
   color: rgba(244, 248, 255, 0.96);
   box-shadow: none;
+  max-height: 100%;
   max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem);
   overflow-y: auto;
