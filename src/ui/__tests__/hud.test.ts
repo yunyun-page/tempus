@@ -260,4 +260,20 @@ describe('HudController', () => {
     expect(btn.dataset.copied).toBe('true');
     expect(label.textContent).toBe(I18N.ko.copiedLabel);
   });
+
+  it('syncs #hud-weather-grid aria-label, document lang, and document title across language changes', () => {
+    const { elements, fakeDocument } = installFakeDocument();
+    const hud = new HudController();
+    const base = makeInput();
+
+    hud.update({ ...base, lang: 'ko' });
+    expect(fakeDocument.documentElement.lang).toBe('ko');
+    expect(fakeDocument.title).toBe(I18N.ko.docTitle);
+    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(I18N.ko.weatherGridLabel);
+
+    hud.update({ ...base, lang: 'en' });
+    expect(fakeDocument.documentElement.lang).toBe('en');
+    expect(fakeDocument.title).toBe(I18N.en.docTitle);
+    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(I18N.en.weatherGridLabel);
+  });
 });

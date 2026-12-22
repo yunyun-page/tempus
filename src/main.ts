@@ -71,6 +71,8 @@ function getInitialLang(): Lang {
 
 function bootstrap(): void {
   const canvasEl = document.getElementById('sky-canvas') as HTMLCanvasElement | null;
+  const hubBrandLink = document.querySelector<HTMLElement>('.hub-brand-link');
+  const langSwitcherGroup = document.getElementById('lang-switcher-group');
   const globeModalEl = document.getElementById('globe-modal');
   const globeTriggerBtn = document.getElementById('globe-trigger-btn');
   const testPanelEl = document.getElementById('weather-test-panel');
@@ -244,6 +246,8 @@ function bootstrap(): void {
 
   const applyChromeLabels = (lang: Lang) => {
     const pack = I18N[lang];
+    hubBrandLink?.setAttribute('aria-label', pack.hubLinkLabel);
+    langSwitcherGroup?.setAttribute('aria-label', pack.languageGroupLabel);
     zenToggleBtn?.setAttribute('aria-label', pack.zenToggleLabel);
     zenToggleBtn?.setAttribute('title', pack.zenToggleLabel);
     fullscreenToggleBtn?.setAttribute('aria-label', pack.fullscreenToggleLabel);

@@ -199,10 +199,11 @@
             </button>
 
             <!-- Language Toggle (한글 | EN) -->
-            <div class="inline-flex items-center shrink-0" role="group" aria-label="Language">
+            <div id="lang-switcher-group" class="inline-flex items-center shrink-0" role="group" aria-label="언어 선택">
               <button
                 type="button"
                 id="lang-ko-btn"
+                lang="ko"
                 data-active="true"
                 aria-pressed="true"
                 class="obs-trigger-btn w-10 h-9 inline-flex flex-col items-center justify-center gap-1 text-xs sm:text-[13px] font-semibold cursor-pointer"
@@ -214,6 +215,7 @@
               <button
                 type="button"
                 id="lang-en-btn"
+                lang="en"
                 data-active="false"
                 aria-pressed="false"
                 class="obs-trigger-btn w-9 h-9 inline-flex flex-col items-center justify-center gap-1 text-xs sm:text-[13px] font-semibold cursor-pointer"
@@ -266,7 +268,7 @@
 
             <div class="hud-divider" aria-hidden="true"></div>
 
-            <div id="hud-weather-grid" class="weather-mini-grid" aria-label="Weather">
+            <div id="hud-weather-grid" class="weather-mini-grid" aria-label="날씨">
               <!-- Populated dynamically: label-over-value mini columns -->
             </div>
 
@@ -493,7 +495,7 @@
           id="weather-test-panel"
           class="weather-test-panel hidden absolute right-4 sm:right-7 z-40 w-[min(340px,calc(100vw-2rem))] p-4"
           role="region"
-          aria-label="Weather Effect Test Tool"
+          aria-label="기상 효과 테스트 도구"
         ></div>
       </footer>
     </div>
@@ -524,7 +526,7 @@
         role="alert"
       >
         Tempus는 실시간 하늘과 날씨를 보여주는 인터랙티브 경험입니다. JavaScript를 활성화해 주세요.<br />
-        Tempus is an interactive real-time sky experience. Please enable JavaScript to continue.
+        <span lang="en">Tempus is an interactive real-time sky experience. Please enable JavaScript to continue.</span>
       </div>
     </noscript>
 

@@ -124,6 +124,7 @@ export class HudController {
     // appears while precipitation is actually falling.
     const weatherGrid = this.el('hud-weather-grid');
     if (weatherGrid) {
+      weatherGrid.setAttribute('aria-label', pack.weatherGridLabel);
       const columns: Array<{ label: string; value: string; mono?: boolean }> = [
         {
           label: pack.tempGridLabel,
