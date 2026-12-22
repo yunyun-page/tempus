@@ -181,7 +181,7 @@ export class GlobeModal {
           data-label-pos="${labelPos}"
           data-selected="${isSelected ? 'true' : 'false'}"
           style="left: ${xPct.toFixed(2)}%; top: ${yPct.toFixed(2)}%;"
-          aria-label="${label} (${local.formattedHM})"
+          aria-label="${label} ${local.formattedHM}"
         >
           <span class="city-pin-ring" aria-hidden="true"></span>
           <span class="city-pin-core" aria-hidden="true"></span>
@@ -217,6 +217,7 @@ export class GlobeModal {
               type="button"
               id="globe-close-btn"
               class="obs-trigger-btn inline-flex flex-col items-center justify-center gap-1 px-1 py-1 text-xs font-mono cursor-pointer"
+              aria-label="${pack.globeCloseLabel}"
             >
               <span>${pack.globeClose}</span>
               <span class="obs-trigger-indicator" aria-hidden="true"></span>

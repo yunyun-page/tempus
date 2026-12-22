@@ -27,6 +27,7 @@ import { DynamicBrandLogo } from './ui/dynamicLogo';
 import { HudController } from './ui/hud';
 import { WeatherTestPanel, type WeatherOverride } from './ui/weatherTestPanel';
 import { I18N, type Lang } from './ui/i18n';
+import { announceStatus } from './ui/liveRegion';
 import { consumeJustUpdatedFlag, startAutoUpdate } from './utils/autoUpdate';
 
 const STORAGE_LANG_KEY = 'tempus_lang_v1';
@@ -225,6 +226,20 @@ function bootstrap(): void {
     }
   });
 
+  const IDLE_HIDE_MS = 5000;
+  const IDLE_HIDE_SECONDS = IDLE_HIDE_MS / 1000;
+
+  const updateAutoHideLabel = (lang: Lang = state.lang) => {
+    if (!autohideToggleBtn) return;
+    const pack = I18N[lang];
+    const badgeText = autohideBadgeEl?.textContent?.trim() || `${IDLE_HIDE_SECONDS}s`;
+    const autoLabel = autoHideEnabled
+      ? `${pack.autohideOnLabel} ${badgeText}`
+      : pack.autohideOffLabel;
+    autohideToggleBtn.setAttribute('aria-label', autoLabel);
+    autohideToggleBtn.setAttribute('title', autoLabel);
+  };
+
   const applyChromeLabels = (lang: Lang) => {
     const pack = I18N[lang];
     zenToggleBtn?.setAttribute('aria-label', pack.zenToggleLabel);
@@ -233,11 +248,7 @@ function bootstrap(): void {
     fullscreenToggleBtn?.setAttribute('title', pack.fullscreenToggleLabel);
     shareBtn?.setAttribute('aria-label', pack.shareLabel);
     shareBtn?.setAttribute('title', pack.shareLabel);
-    if (autohideToggleBtn) {
-      const autoLabel = autoHideEnabled ? pack.autohideOnLabel : pack.autohideOffLabel;
-      autohideToggleBtn.setAttribute('aria-label', autoLabel);
-      autohideToggleBtn.setAttribute('title', autoLabel);
-    }
+    updateAutoHideLabel(lang);
     if (lowlightToggleBtn) {
       const lowLabel =
         lowLightMode === 'auto'
@@ -274,8 +285,6 @@ function bootstrap(): void {
   // Wallpaper chrome controls: manual hide (button / double-click) and
   // 5s idle auto-hide, plus fullscreen. Pointer/touch only, no custom
   // keyboard shortcuts. All timers/listeners are torn down on pagehide.
-  const IDLE_HIDE_MS = 5000;
-  const IDLE_HIDE_SECONDS = IDLE_HIDE_MS / 1000;
   const MANUAL_HINT_MS = 2000;
   let manualHidden = false;
   let idleHidden = false;
@@ -293,6 +302,9 @@ function bootstrap(): void {
     const text = `${seconds}s`;
     if (autohideBadgeEl.textContent !== text) {
       autohideBadgeEl.textContent = text;
+    }
+    if (autoHideEnabled) {
+      updateAutoHideLabel();
     }
   };
 
@@ -405,10 +417,7 @@ function bootstrap(): void {
     if (!autohideToggleBtn) return;
     autohideToggleBtn.dataset.active = String(autoHideEnabled);
     autohideToggleBtn.setAttribute('aria-pressed', String(autoHideEnabled));
-    const pack = I18N[state.lang];
-    const label = autoHideEnabled ? pack.autohideOnLabel : pack.autohideOffLabel;
-    autohideToggleBtn.setAttribute('aria-label', label);
-    autohideToggleBtn.setAttribute('title', label);
+    updateAutoHideLabel();
   };
   const onAutoHideToggle = () => {
     autoHideEnabled = !autoHideEnabled;
@@ -488,6 +497,7 @@ function bootstrap(): void {
       return;
     }
     if (shareBtn) shareBtn.dataset.copied = 'true';
+    announceStatus(I18N[state.lang].shareCopiedLabel, { force: true });
     window.clearTimeout(shareFeedbackTimer);
     shareFeedbackTimer = window.setTimeout(() => {
       if (shareBtn) delete shareBtn.dataset.copied;

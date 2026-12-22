@@ -25,6 +25,10 @@ export interface I18nPack {
   globeSubtitle: string;
   globeMyLocation: string;
   globeClose: string;
+  globeCloseLabel: string;
+  weatherRegionLabel: string;
+  weatherRecovered: (timeStr: string) => string;
+  swatchCopiedAnnouncement: (hex: string) => string;
   zenToggleLabel: string;
   fullscreenToggleLabel: string;
   shareLabel: string;
@@ -88,6 +92,10 @@ export const I18N: Record<Lang, I18nPack> = {
     globeSubtitle: '도시 핀을 선택하면 해당 위치의 실시간 시각·하늘·날씨로 전환됩니다.',
     globeMyLocation: '현재 위치로',
     globeClose: 'ESC',
+    globeCloseLabel: '세계 도시 선택 닫기 ESC',
+    weatherRegionLabel: '현재 날씨',
+    weatherRecovered: (t) => `실시간 날씨 동기화가 복구되었습니다 (${t})`,
+    swatchCopiedAnnouncement: (hex) => `${hex} 복사됨`,
     zenToggleLabel: 'UI 숨기기',
     fullscreenToggleLabel: '전체화면',
     shareLabel: '공유하기',
@@ -161,6 +169,10 @@ export const I18N: Record<Lang, I18nPack> = {
     globeSubtitle: 'Select a city pin to switch to its real-time local sky and weather.',
     globeMyLocation: 'My Location',
     globeClose: 'ESC',
+    globeCloseLabel: 'Close world cities modal ESC',
+    weatherRegionLabel: 'Current weather',
+    weatherRecovered: (t) => `Live weather sync restored (${t})`,
+    swatchCopiedAnnouncement: (hex) => `${hex} copied`,
     zenToggleLabel: 'Hide UI',
     fullscreenToggleLabel: 'Fullscreen',
     shareLabel: 'Share',
