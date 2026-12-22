@@ -28,6 +28,7 @@ import { HudController } from './ui/hud';
 import { WeatherTestPanel, type WeatherOverride } from './ui/weatherTestPanel';
 import { I18N, type Lang } from './ui/i18n';
 import { consumeJustUpdatedFlag, startAutoUpdate } from './utils/autoUpdate';
+import { createIdleAutoHide } from './utils/idleAutoHide';
 
 const STORAGE_LANG_KEY = 'tempus_lang_v1';
 const STORAGE_AUTOHIDE_KEY = 'tempus_autohide_v1';
@@ -275,13 +276,8 @@ function bootstrap(): void {
   // 5s idle auto-hide, plus fullscreen. Pointer/touch only, no custom
   // keyboard shortcuts. All timers/listeners are torn down on pagehide.
   const IDLE_HIDE_MS = 5000;
-  const IDLE_HIDE_SECONDS = IDLE_HIDE_MS / 1000;
   const MANUAL_HINT_MS = 2000;
   let manualHidden = false;
-  let idleHidden = false;
-  let overChrome = false;
-  let idleTimer: number | undefined;
-  let idleCountdownTimer: number | undefined;
   let manualHintTimer: number | undefined;
   const chromeCleanups: Array<() => void> = [];
 
@@ -296,43 +292,64 @@ function bootstrap(): void {
     }
   };
 
+  const idleAutoHide = createIdleAutoHide({
+    idleHideMs: IDLE_HIDE_MS,
+    isEnabled: () => autoHideEnabled,
+    isManualHidden: () => manualHidden,
+    isPanelOpen: panelIsOpen,
+    onIdleHiddenChange: (hidden) => {
+      document.body.dataset.idleHidden = String(hidden);
+      if (hidden) {
+        // No residual cursor refraction/interaction while the cursor is hidden.
+        canvasEngine.clearPointer();
+      }
+    },
+    onBadgeChange: setAutoHideBadge,
+  });
+
   const clearIdleTimers = () => {
-    window.clearTimeout(idleTimer);
-    window.clearInterval(idleCountdownTimer);
-    idleTimer = undefined;
-    idleCountdownTimer = undefined;
+    idleAutoHide.clear();
   };
 
   const scheduleIdle = () => {
-    clearIdleTimers();
-    setAutoHideBadge(IDLE_HIDE_SECONDS);
-    // Suspended while disabled, manually hidden, hovering chrome, or panel open.
-    if (!autoHideEnabled || manualHidden || overChrome || panelIsOpen()) return;
-    const hideAt = Date.now() + IDLE_HIDE_MS;
-    idleCountdownTimer = window.setInterval(() => {
-      const remaining = Math.max(1, Math.ceil((hideAt - Date.now()) / 1000));
-      setAutoHideBadge(remaining);
-    }, 250);
-    idleTimer = window.setTimeout(() => {
-      clearIdleTimers();
-      idleHidden = true;
-      document.body.dataset.idleHidden = 'true';
-      // No residual cursor refraction/interaction while the cursor is hidden.
-      canvasEngine.clearPointer();
-    }, IDLE_HIDE_MS);
+    idleAutoHide.schedule();
   };
 
-  const noteActivity = (e?: Event) => {
-    if (idleHidden) {
-      idleHidden = false;
-      document.body.dataset.idleHidden = 'false';
-    }
+  const isOverChromeTarget = (e?: Event): boolean => {
     const t = e?.target as HTMLElement | null | undefined;
-    overChrome =
-      typeof t?.closest === 'function'
-        ? Boolean(t.closest('#app-header, #app-footer'))
-        : false;
-    scheduleIdle();
+    return typeof t?.closest === 'function'
+      ? Boolean(t.closest('#app-header, #app-footer'))
+      : false;
+  };
+
+  const hoveredChrome = new Set<HTMLElement>();
+  for (const id of ['app-header', 'app-footer']) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const onChromeEnter = () => {
+      hoveredChrome.add(el);
+      idleAutoHide.setOverChrome(true);
+    };
+    const onChromeLeave = () => {
+      hoveredChrome.delete(el);
+      idleAutoHide.setOverChrome(hoveredChrome.size > 0);
+    };
+    el.addEventListener('pointerenter', onChromeEnter);
+    el.addEventListener('pointerleave', onChromeLeave);
+    chromeCleanups.push(() => {
+      el.removeEventListener('pointerenter', onChromeEnter);
+      el.removeEventListener('pointerleave', onChromeLeave);
+    });
+  }
+
+  const noteActivity = (e?: Event) => {
+    if (e) {
+      const over = isOverChromeTarget(e);
+      if (!over) hoveredChrome.clear();
+      idleAutoHide.noteActivity({ overChrome: over });
+    } else {
+      idleAutoHide.noteActivity();
+    }
   };
 
   const setManualHidden = (next: boolean) => {
@@ -341,10 +358,8 @@ function bootstrap(): void {
     zenToggleBtn?.setAttribute('aria-pressed', String(next));
     if (zenToggleBtn) zenToggleBtn.dataset.active = String(next);
     clearIdleTimers();
-    setAutoHideBadge(IDLE_HIDE_SECONDS);
     if (next) {
-      idleHidden = false;
-      document.body.dataset.idleHidden = 'false';
+      idleAutoHide.resetIdleHidden();
       testPanel.toggle(false);
       manualHintEl?.classList.add('manual-hint-visible');
       window.clearTimeout(manualHintTimer);
@@ -420,9 +435,7 @@ function bootstrap(): void {
     applyAutoHideState();
     if (!autoHideEnabled) {
       clearIdleTimers();
-      setAutoHideBadge(IDLE_HIDE_SECONDS);
-      idleHidden = false;
-      document.body.dataset.idleHidden = 'false';
+      idleAutoHide.resetIdleHidden();
     } else {
       scheduleIdle();
     }
@@ -519,10 +532,7 @@ function bootstrap(): void {
 
   const onIdleActivity = (e: Event) => noteActivity(e);
   const activityEvents: Array<[string, AddEventListenerOptions]> = [
-    ['mousemove', { passive: true }],
-    ['mousedown', { passive: true }],
     ['wheel', { passive: true }],
-    ['touchstart', { passive: true }],
   ];
   for (const [type, opts] of activityEvents) {
     window.addEventListener(type, onIdleActivity, opts);
@@ -533,7 +543,6 @@ function bootstrap(): void {
   const panelObserver = new MutationObserver(() => {
     if (panelIsOpen()) {
       clearIdleTimers();
-      setAutoHideBadge(IDLE_HIDE_SECONDS);
     } else {
       scheduleIdle();
     }
@@ -562,7 +571,7 @@ function bootstrap(): void {
   }
 
   const onPointerMove = (e: PointerEvent) => {
-    noteActivity(e);
+    noteActivity();
     // Cursor physics/refraction only track fine pointers (mouse/pen);
     // touch movement never feeds the effects.
     if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
