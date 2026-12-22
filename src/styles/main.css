@@ -31,6 +31,14 @@ body[data-sky-tone='dark'] {
   --ink-secondary: rgba(220, 232, 248, 0.84);
   --ink-muted: rgba(196, 212, 234, 0.72);
   --accent-glow: #7dd3fc;
+  --control-ink-active: #f8fafc;
+  --control-ink-auto: rgba(248, 250, 252, 0.82);
+  --control-ink-off: rgba(196, 212, 234, 0.65);
+  --control-active-bg: rgba(255, 255, 255, 0.12);
+  --control-hover-bg: rgba(255, 255, 255, 0.08);
+  --control-focus-ring: #7dd3fc;
+  --control-badge-bg: rgba(248, 250, 252, 0.92);
+  --control-badge-ink: #0f172a;
   color: var(--ink-primary);
 }
 
@@ -39,7 +47,27 @@ body[data-sky-tone='light'] {
   --ink-secondary: rgba(30, 41, 59, 0.8);
   --ink-muted: rgba(51, 65, 85, 0.72);
   --accent-glow: #0284c7;
+  --control-ink-active: rgba(15, 23, 42, 0.94);
+  --control-ink-auto: rgba(15, 23, 42, 0.8);
+  --control-ink-off: rgba(30, 41, 59, 0.68);
+  --control-active-bg: rgba(15, 23, 42, 0.12);
+  --control-hover-bg: rgba(15, 23, 42, 0.08);
+  --control-focus-ring: #0369a1;
+  --control-badge-bg: rgba(15, 23, 42, 0.88);
+  --control-badge-ink: #f8fafc;
   color: var(--ink-primary);
+}
+
+/* Keep light ink on footer toggles when daytime low-light dims the sky canvas */
+html[data-low-light='true'] body[data-sky-tone='light'] {
+  --control-ink-active: #f8fafc;
+  --control-ink-auto: rgba(248, 250, 252, 0.88);
+  --control-ink-off: rgba(244, 248, 255, 0.82);
+  --control-active-bg: rgba(255, 255, 255, 0.12);
+  --control-hover-bg: rgba(255, 255, 255, 0.08);
+  --control-focus-ring: #bae6fd;
+  --control-badge-bg: rgba(248, 250, 252, 0.92);
+  --control-badge-ink: #0f172a;
 }
 
 .ui-ink {
@@ -384,12 +412,18 @@ body[data-sky-tone='light'] .test-badge {
 
 .chrome-icon-btn:hover,
 .chrome-icon-btn:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--control-hover-bg);
   color: var(--ink-primary);
 }
 
+.chrome-icon-btn:focus-visible,
+#app-footer .obs-trigger-btn:focus-visible {
+  outline: 2px solid var(--control-focus-ring);
+  outline-offset: 2px;
+}
+
 .chrome-icon-btn[data-active='true'] {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--control-hover-bg);
   color: var(--accent-glow);
 }
 
@@ -435,8 +469,8 @@ body[data-sky-tone='light'] .control-divider {
   bottom: 0;
   padding: 1px 3px;
   border-radius: 4px;
-  background: rgba(248, 250, 252, 0.9);
-  color: #0f172a;
+  background: var(--control-badge-bg);
+  color: var(--control-badge-ink);
   font-size: 9px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -444,15 +478,15 @@ body[data-sky-tone='light'] .control-divider {
   pointer-events: none;
 }
 
-/* Auto-hide toggle: bright on a soft fill + 5s badge when on, faded when off */
+/* Auto-hide toggle: adaptive ink + soft fill + 5s badge when on, muted ink when off */
 #autohide-toggle-btn {
-  color: var(--ink-muted);
+  color: var(--control-ink-off);
   background: transparent;
 }
 
 #autohide-toggle-btn[data-active='true'] {
-  color: #f8fafc;
-  background: rgba(255, 255, 255, 0.12);
+  color: var(--control-ink-active);
+  background: var(--control-active-bg);
 }
 
 #autohide-toggle-btn[data-active='true'] .autohide-badge {
@@ -460,27 +494,46 @@ body[data-sky-tone='light'] .control-divider {
 }
 
 #autohide-toggle-btn[data-active='false'] {
-  opacity: 0.45;
+  color: var(--control-ink-off);
+  background: transparent;
 }
 
-/* Low-light mode: tri-state button (auto badge / on dot+fill / off faded) */
+/* Low-light mode: tri-state button (auto badge / on dot+fill / off muted ink) */
 #lowlight-toggle-btn {
-  color: var(--ink-muted);
+  color: var(--control-ink-off);
   background: transparent;
 }
 
 #lowlight-toggle-btn[data-mode='auto'] {
-  color: rgba(248, 250, 252, 0.75);
+  color: var(--control-ink-auto);
 }
 
 #lowlight-toggle-btn[data-mode='on'],
 html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
-  color: #f8fafc;
-  background: rgba(255, 255, 255, 0.12);
+  color: var(--control-ink-active);
+  background: var(--control-active-bg);
 }
 
 #lowlight-toggle-btn[data-mode='off'] {
-  opacity: 0.45;
+  color: var(--control-ink-off);
+  background: transparent;
+}
+
+#autohide-toggle-btn:hover,
+#autohide-toggle-btn:focus-visible,
+#lowlight-toggle-btn:hover,
+#lowlight-toggle-btn:focus-visible {
+  color: var(--control-ink-active);
+  background: var(--control-hover-bg);
+}
+
+#autohide-toggle-btn[data-active='true']:hover,
+#autohide-toggle-btn[data-active='true']:focus-visible,
+#lowlight-toggle-btn[data-mode='on']:hover,
+#lowlight-toggle-btn[data-mode='on']:focus-visible,
+html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto']:hover,
+html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto']:focus-visible {
+  background: var(--control-active-bg);
 }
 
 .lowlight-auto-badge {
@@ -490,8 +543,8 @@ html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
   bottom: 0;
   padding: 1px 3px;
   border-radius: 4px;
-  background: rgba(248, 250, 252, 0.9);
-  color: #0f172a;
+  background: var(--control-badge-bg);
+  color: var(--control-badge-ink);
   font-size: 9px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -508,11 +561,12 @@ html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
   position: absolute;
   right: 1px;
   bottom: 1px;
+  background: var(--control-focus-ring);
 }
 
 /* Weather test trigger: dot + active label while a test override runs */
 #weather-test-toggle[data-active='true'] {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--control-active-bg);
   border-radius: 6px;
 }
 
@@ -522,7 +576,7 @@ html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
 
 /* Fullscreen active gets the same soft fill as other on-states */
 #fullscreen-toggle-btn[data-active='true'] {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--control-active-bg);
 }
 
 /* Dim layer over the sky only (below the HUD), stronger by day. */
@@ -739,7 +793,7 @@ body[data-sky-tone='light'] #app-update-toast {
   /* Show a thin scrollbar when the viewport is short enough to scroll. */
   scrollbar-width: thin;
   scrollbar-color: rgba(248, 250, 252, 0.24) transparent;
-  background: rgba(15, 20, 32, 0.72);
+  background: rgba(15, 20, 32, 0.8);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -798,7 +852,7 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 .test-section-label {
-  color: rgba(248, 250, 252, 0.55);
+  color: rgba(248, 250, 252, 0.76);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.08em;
