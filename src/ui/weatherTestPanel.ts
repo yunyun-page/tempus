@@ -140,6 +140,7 @@ export class WeatherTestPanel {
     this.lang = lang;
     this.override = override;
     this.previewing = previewing;
+    this.container.setAttribute('aria-label', I18N[lang].testPanelTitle);
     if (this.isOpen) {
       this.render();
     }

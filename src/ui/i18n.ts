@@ -4,6 +4,9 @@ export type Lang = 'ko' | 'en';
 
 export interface I18nPack {
   docTitle: string;
+  hubLinkLabel: string;
+  languageGroupLabel: string;
+  weatherGridLabel: string;
   loadingWeather: string;
   weatherError: string;
   sunriseLabel: string;
@@ -67,6 +70,9 @@ export interface I18nPack {
 export const I18N: Record<Lang, I18nPack> = {
   ko: {
     docTitle: 'Tempus · 실시간 하늘과 날씨',
+    hubLinkLabel: '윤윤 서비스 허브로 이동',
+    languageGroupLabel: '언어 선택',
+    weatherGridLabel: '날씨',
     loadingWeather: '실시간 날씨 동기화 중...',
     weatherError: '실시간 날씨를 불러오지 못했습니다. 잠시 후 다시 시도합니다.',
     sunriseLabel: '일출',
@@ -140,6 +146,9 @@ export const I18N: Record<Lang, I18nPack> = {
   },
   en: {
     docTitle: 'Tempus · Real-Time Sky & Weather',
+    hubLinkLabel: 'Go to Yunyun Service Hub',
+    languageGroupLabel: 'Language',
+    weatherGridLabel: 'Weather',
     loadingWeather: 'Syncing live weather...',
     weatherError: 'Could not load live weather. Please try again shortly.',
     sunriseLabel: 'Sunrise',
