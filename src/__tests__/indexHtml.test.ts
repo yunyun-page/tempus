@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+import indexHtml from '../../index.html?raw';
+
+interface ParsedLinkTag {
+  raw: string;
+  attributes: Map<string, string>;
+}
+
+function parseLinkTags(html: string): ParsedLinkTag[] {
+  const tags: ParsedLinkTag[] = [];
+  const tagRegex = /<link\b[^>]*>/gi;
+  const attrRegex = /([a-zA-Z_:][-a-zA-Z0-9_:.]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+  for (const tagMatch of html.matchAll(tagRegex)) {
+    const raw = tagMatch[0];
+    const inner = raw.slice('<link'.length, raw.endsWith('/>') ? -2 : -1);
+    const attributes = new Map<string, string>();
+
+    for (const attrMatch of inner.matchAll(attrRegex)) {
+      const name = attrMatch[1].toLowerCase();
+      const value = attrMatch[2] ?? attrMatch[3] ?? attrMatch[4] ?? '';
+      attributes.set(name, value);
+    }
+
+    tags.push({ raw, attributes });
+  }
+
+  return tags;
+}
+
+describe('index.html jsDelivr stylesheet integrity', () => {
+  const linkTags = parseLinkTags(indexHtml);
+
+  it('pins every cdn.jsdelivr.net stylesheet to a 40-char commit SHA with sha384 SRI and crossorigin="anonymous"', () => {
+    const jsdelivrStylesheets = linkTags.filter(({ attributes }) => {
+      const rel = (attributes.get('rel') ?? '').toLowerCase().split(/\s+/);
+      const href = attributes.get('href') ?? '';
+      return rel.includes('stylesheet') && /^https:\/\/cdn\.jsdelivr\.net\//i.test(href);
+    });
+
+    expect(jsdelivrStylesheets.length).toBeGreaterThan(0);
+
+    for (const { attributes } of jsdelivrStylesheets) {
+      const href = attributes.get('href') ?? '';
+      const integrity = attributes.get('integrity') ?? '';
+      const crossorigin = attributes.get('crossorigin');
+
+      expect(href).toMatch(/^https:\/\/cdn\.jsdelivr\.net\/gh\/[^/]+\/[^/@]+@[0-9a-f]{40}\//);
+      expect(integrity).toMatch(/^sha384-[A-Za-z0-9+/]{64}$/);
+      expect(crossorigin).toBe('anonymous');
+    }
+  });
+
+  it('keeps an anonymous preconnect link for cdn.jsdelivr.net', () => {
+    const preconnects = linkTags.filter(({ attributes }) => {
+      const rel = (attributes.get('rel') ?? '').toLowerCase().split(/\s+/);
+      const href = attributes.get('href') ?? '';
+      return rel.includes('preconnect') && /^https:\/\/cdn\.jsdelivr\.net\/?$/i.test(href);
+    });
+
+    expect(preconnects.length).toBe(1);
+    expect(preconnects[0].attributes.has('crossorigin')).toBe(true);
+  });
+});
