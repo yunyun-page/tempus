@@ -28,6 +28,14 @@ import { HudController } from './ui/hud';
 import { WeatherTestPanel, type WeatherOverride } from './ui/weatherTestPanel';
 import { I18N, type Lang } from './ui/i18n';
 import { consumeJustUpdatedFlag, startAutoUpdate } from './utils/autoUpdate';
+import {
+  STORAGE_MOTION_KEY,
+  computeEffectiveReducedMotion,
+  cycleMotionMode,
+  getInitialMotionMode,
+  subscribeMediaQuery,
+  type MotionMode,
+} from './utils/motionPreference';
 
 const STORAGE_LANG_KEY = 'tempus_lang_v1';
 const STORAGE_AUTOHIDE_KEY = 'tempus_autohide_v1';
@@ -91,9 +99,16 @@ function bootstrap(): void {
   const autohideBadgeEl = document.getElementById('autohide-badge');
   const lowlightToggleBtn = document.getElementById('lowlight-toggle-btn');
   const lowlightDimEl = document.getElementById('lowlight-dim');
+  const motionToggleBtn = document.getElementById('motion-toggle-btn');
   const lowLightMq = window.matchMedia('(prefers-color-scheme: dark)');
+  const reducedMotionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
   let autoHideEnabled = getInitialAutoHideEnabled();
   let lowLightMode: LowLightMode = getInitialLowLightMode();
+  let motionMode: MotionMode = getInitialMotionMode();
+  let effectiveReducedMotion = computeEffectiveReducedMotion(
+    motionMode,
+    reducedMotionMq.matches,
+  );
   let lastDimTone = '';
 
   if (!canvasEl || !globeModalEl || !globeTriggerBtn || !testPanelEl || !testToggleBtn) {
@@ -109,9 +124,12 @@ function bootstrap(): void {
     keyframes: getAnchoredKeyframes(),
   };
 
-  const canvasEngine = new SkyCanvasEngine(canvasEl);
+  const canvasEngine = new SkyCanvasEngine(canvasEl, {
+    reducedMotion: effectiveReducedMotion,
+  });
   const hud = new HudController();
   const brandLogo = new DynamicBrandLogo(document.getElementById('tempus-brand-logo'));
+  let hudDirty = true;
 
   // Smooth sky hour transition when switching cities on the Globe map
   let displayHourFloat = getLocalTimeParts(new Date(), state.location.timeZone).hourFloat;
@@ -210,7 +228,9 @@ function bootstrap(): void {
       hudDirty = true;
     },
     onTriggerLightning: () => {
-      canvasEngine.triggerLightning();
+      if (!effectiveReducedMotion) {
+        canvasEngine.triggerLightning();
+      }
     },
   });
   testPanel.update(state.lang, state.weatherOverride);
@@ -247,6 +267,16 @@ function bootstrap(): void {
             : pack.lowlightOffLabel;
       lowlightToggleBtn.setAttribute('aria-label', lowLabel);
       lowlightToggleBtn.setAttribute('title', lowLabel);
+    }
+    if (motionToggleBtn) {
+      const motionLabel =
+        motionMode === 'auto'
+          ? pack.motionAutoLabel
+          : motionMode === 'reduced'
+            ? pack.motionReducedLabel
+            : pack.motionFullLabel;
+      motionToggleBtn.setAttribute('aria-label', motionLabel);
+      motionToggleBtn.setAttribute('title', motionLabel);
     }
     if (shareCopiedLabelEl) shareCopiedLabelEl.textContent = pack.shareCopiedLabel;
     if (manualHintLabelEl) manualHintLabelEl.textContent = pack.manualHideHintLabel;
@@ -477,6 +507,48 @@ function bootstrap(): void {
   }
   applyLowLight();
 
+  // Motion: auto (follows OS prefers-reduced-motion) -> reduced -> full, persisted.
+  const applyMotionMode = () => {
+    effectiveReducedMotion = computeEffectiveReducedMotion(
+      motionMode,
+      reducedMotionMq.matches,
+    );
+    document.documentElement.dataset.reducedMotion = String(effectiveReducedMotion);
+    canvasEngine.setReducedMotion(effectiveReducedMotion);
+    hudDirty = true;
+    if (motionToggleBtn) {
+      motionToggleBtn.dataset.mode = motionMode;
+      motionToggleBtn.setAttribute('aria-pressed', String(effectiveReducedMotion));
+      const pack = I18N[state.lang];
+      const label =
+        motionMode === 'auto'
+          ? pack.motionAutoLabel
+          : motionMode === 'reduced'
+            ? pack.motionReducedLabel
+            : pack.motionFullLabel;
+      motionToggleBtn.setAttribute('aria-label', label);
+      motionToggleBtn.setAttribute('title', label);
+    }
+  };
+  const onMotionToggle = () => {
+    motionMode = cycleMotionMode(motionMode);
+    try {
+      localStorage.setItem(STORAGE_MOTION_KEY, motionMode);
+    } catch {
+      // Ignore storage errors; the in-memory state still applies.
+    }
+    applyMotionMode();
+  };
+  motionToggleBtn?.addEventListener('click', onMotionToggle);
+  chromeCleanups.push(() =>
+    motionToggleBtn?.removeEventListener('click', onMotionToggle),
+  );
+  const onReducedMotionSystemChange = () => {
+    if (motionMode === 'auto') applyMotionMode();
+  };
+  chromeCleanups.push(subscribeMediaQuery(reducedMotionMq, onReducedMotionSystemChange));
+  applyMotionMode();
+
   // Share: OS share sheet on touch devices with Web Share API, otherwise
   // copy the site URL with a brief check + label feedback on the button.
   let shareFeedbackTimer: number | undefined;
@@ -563,6 +635,7 @@ function bootstrap(): void {
 
   const onPointerMove = (e: PointerEvent) => {
     noteActivity(e);
+    if (effectiveReducedMotion) return;
     // Cursor physics/refraction only track fine pointers (mouse/pen);
     // touch movement never feeds the effects.
     if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
@@ -586,7 +659,7 @@ function bootstrap(): void {
       return;
     }
     const eff = getEffectiveWeather();
-    if (eff.condition === 'thunderstorm') {
+    if (!effectiveReducedMotion && eff.condition === 'thunderstorm') {
       canvasEngine.triggerLightning(e.clientX);
     }
   };
@@ -612,7 +685,6 @@ function bootstrap(): void {
   let rafId = 0;
   let lastTs = performance.now();
   let lastHudSec = -1;
-  let hudDirty = true;
 
   const frame = (ts: number) => {
     const rawDt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
@@ -668,30 +740,32 @@ function bootstrap(): void {
     }
 
     // Update Canvas
-    canvasEngine.render(rawDt, {
-      hourFloat: displayHourFloat,
-      sunriseHour: state.weather?.sunriseHour ?? 6.78,
-      sunsetHour: state.weather?.sunsetHour ?? 18.37,
-      solarElevationDeg: solarElev,
-      shaderSunAltitudeDeg:
-        previewActive ? shaderSunAltitude : undefined,
-      sunAzimuthDeg:
-        previewActive
-          ? undefined
-          : getSolarAzimuthDeg(now, state.location.lat, state.location.lon),
-      isDay: sky.isDay,
-      condition: eff.condition,
-      intensity: eff.intensity,
-      cloudCover: eff.cloudCover,
-      windSpeedMs: eff.windSpeedMs,
-      windDirectionDeg: eff.windDirectionDeg,
-      paletteStops: sky.hexStops,
-      latitude: state.location.lat,
-      temperatureC: state.weatherOverride?.temperatureC ?? state.weather?.temperatureC,
-      wmoCode: state.weather?.wmoCode ?? null,
-      special: state.weatherOverride?.special ?? null,
-      glassRain: state.weatherOverride?.glassRain,
-    });
+    if (!effectiveReducedMotion) {
+      canvasEngine.render(rawDt, {
+        hourFloat: displayHourFloat,
+        sunriseHour: state.weather?.sunriseHour ?? 6.78,
+        sunsetHour: state.weather?.sunsetHour ?? 18.37,
+        solarElevationDeg: solarElev,
+        shaderSunAltitudeDeg:
+          previewActive ? shaderSunAltitude : undefined,
+        sunAzimuthDeg:
+          previewActive
+            ? undefined
+            : getSolarAzimuthDeg(now, state.location.lat, state.location.lon),
+        isDay: sky.isDay,
+        condition: eff.condition,
+        intensity: eff.intensity,
+        cloudCover: eff.cloudCover,
+        windSpeedMs: eff.windSpeedMs,
+        windDirectionDeg: eff.windDirectionDeg,
+        paletteStops: sky.hexStops,
+        latitude: state.location.lat,
+        temperatureC: state.weatherOverride?.temperatureC ?? state.weather?.temperatureC,
+        wmoCode: state.weather?.wmoCode ?? null,
+        special: state.weatherOverride?.special ?? null,
+        glassRain: state.weatherOverride?.glassRain,
+      });
+    }
 
     // Update HUD smoothly (every frame during city transition or once per second)
     if (hudDirty || timeParts.second !== lastHudSec || Math.abs(diff) > 0.002) {
@@ -716,7 +790,7 @@ function bootstrap(): void {
           snowfallCm: eff.snowfallCm,
         },
         isTestMode: state.weatherOverride !== null,
-        engineLoading: !canvasEngine.ready && !canvasEngine.failed,
+        engineLoading: !effectiveReducedMotion && !canvasEngine.ready && !canvasEngine.failed,
       });
 
       // Header logo + favicon follow the effective (incl. test-override)

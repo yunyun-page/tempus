@@ -4,12 +4,16 @@ export type { SkyRenderState };
 /** Backwards-compatible alias for the previous 2D engine's state shape. */
 export type CanvasRenderState = SkyRenderState;
 
+export interface SkyCanvasEngineOptions {
+  reducedMotion?: boolean;
+}
+
 /**
  * Seamless facade over the Three.js sky engine. The CSS gradient + HUD
  * paint immediately (0ms); the three.js chunk loads asynchronously and the
  * canvas fades in (1s ease-out) only after its first frames render. With
  * reduced motion, no WebGL, an init failure or a lost context the facade
- * stays inert forever and the CSS sky remains as the silent fallback.
+ * pauses or stays inert and the CSS sky remains as the silent fallback.
  */
 export class SkyCanvasEngine {
   public ready = false;
@@ -17,26 +21,34 @@ export class SkyCanvasEngine {
 
   private renderer: ThreeSkyRenderer | null = null;
   private disposed = false;
+  private webglSupported: boolean;
+  private reducedMotion: boolean;
+  private initPromise: Promise<void> | null = null;
   private framesRendered = 0;
   private pointer = { x: -9999, y: -9999, active: false };
 
-  constructor(private canvas: HTMLCanvasElement) {
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    this.failed = reducedMotion || !SkyCanvasEngine.hasWebGL();
+  constructor(private canvas: HTMLCanvasElement, options?: SkyCanvasEngineOptions) {
+    this.reducedMotion =
+      options?.reducedMotion ??
+      (typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this.webglSupported = SkyCanvasEngine.hasWebGL();
+    this.failed = !this.webglSupported;
 
     this.canvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault();
+      this.webglSupported = false;
       this.failed = true;
       this.ready = false;
+      this.framesRendered = 0;
       this.canvas.classList.remove('is-ready');
       this.renderer?.dispose();
       this.renderer = null;
+      this.initPromise = null;
     });
 
-    if (!this.failed) {
+    if (this.webglSupported && !this.reducedMotion) {
       void this.init();
     }
   }
@@ -53,14 +65,50 @@ export class SkyCanvasEngine {
     }
   }
 
-  private async init(): Promise<void> {
-    try {
-      const mod = await import('./three/skyRenderer');
-      if (this.disposed || this.failed) return;
-      this.renderer = new mod.ThreeSkyRenderer(this.canvas);
-    } catch {
-      this.failed = true;
-      this.renderer = null;
+  private init(): Promise<void> {
+    if (
+      this.disposed ||
+      this.failed ||
+      !this.webglSupported ||
+      this.reducedMotion ||
+      this.renderer
+    ) {
+      return Promise.resolve();
+    }
+    if (this.initPromise) {
+      return this.initPromise;
+    }
+    this.initPromise = (async () => {
+      try {
+        const mod = await import('./three/skyRenderer');
+        if (this.disposed || this.failed || !this.webglSupported || this.reducedMotion) {
+          return;
+        }
+        if (!this.renderer) {
+          this.renderer = new mod.ThreeSkyRenderer(this.canvas);
+        }
+      } catch {
+        this.failed = true;
+        this.renderer = null;
+      } finally {
+        this.initPromise = null;
+      }
+    })();
+    return this.initPromise;
+  }
+
+  public setReducedMotion(reduced: boolean): void {
+    if (this.disposed) return;
+    this.reducedMotion = reduced;
+    if (reduced) {
+      this.ready = false;
+      this.framesRendered = 0;
+      this.clearPointer();
+      this.canvas.classList.remove('is-ready');
+      return;
+    }
+    if (this.webglSupported && !this.failed && !this.renderer) {
+      void this.init();
     }
   }
 
@@ -78,11 +126,12 @@ export class SkyCanvasEngine {
   }
 
   public triggerLightning(targetX?: number): void {
-    this.renderer?.triggerLightning(targetX);
+    if (this.reducedMotion || this.failed || this.disposed || !this.renderer) return;
+    this.renderer.triggerLightning(targetX);
   }
 
   public render(rawDt: number, state: SkyRenderState): void {
-    if (this.failed || this.disposed || !this.renderer) return;
+    if (this.reducedMotion || this.failed || this.disposed || !this.renderer) return;
     if (document.visibilityState === 'hidden') return;
     this.renderer.render(rawDt, state, this.pointer);
     this.framesRendered += 1;
@@ -94,8 +143,10 @@ export class SkyCanvasEngine {
 
   public dispose(): void {
     this.disposed = true;
+    this.ready = false;
     this.renderer?.dispose();
     this.renderer = null;
+    this.initPromise = null;
     this.canvas.classList.remove('is-ready');
   }
 }

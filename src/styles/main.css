@@ -507,6 +507,53 @@ html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
   bottom: 1px;
 }
 
+/* Motion mode: tri-state button (auto badge / reduced dot+fill / full faded) */
+#motion-toggle-btn {
+  color: var(--ink-muted);
+  background: transparent;
+}
+
+#motion-toggle-btn[data-mode='auto'] {
+  color: rgba(248, 250, 252, 0.75);
+}
+
+#motion-toggle-btn[data-mode='reduced'],
+html[data-reduced-motion='true'] #motion-toggle-btn[data-mode='auto'] {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+#motion-toggle-btn[data-mode='full'] {
+  opacity: 0.45;
+}
+
+.motion-auto-badge {
+  display: none;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 1px 3px;
+  border-radius: 4px;
+  background: rgba(248, 250, 252, 0.9);
+  color: #0f172a;
+  font-size: 9px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  pointer-events: none;
+}
+
+#motion-toggle-btn[data-mode='auto'] .motion-auto-badge {
+  display: block;
+}
+
+#motion-toggle-btn[data-mode='reduced'] .motion-reduced-dot {
+  display: block;
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+}
+
 /* Weather test trigger: dot + active label while a test override runs */
 #weather-test-toggle[data-active='true'] {
   background: rgba(255, 255, 255, 0.12);
@@ -1048,25 +1095,61 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pulse-bar,
-  .city-pin-ring {
+  html:not([data-reduced-motion='false']) .pulse-bar,
+  html:not([data-reduced-motion='false']) .city-pin-ring {
     animation: none;
   }
 
-  #sky-canvas,
-  .obs-trigger-btn,
-  .hub-brand-link,
-  .obs-trigger-indicator,
-  #app-brand,
-  #app-header-controls,
-  #app-footer,
-  #manual-hide-hint,
-  #lowlight-dim,
-  .hero-readable,
-  #app-header,
-  .chrome-icon-btn,
-  .share-copied-label,
-  #main-stage-content {
+  html:not([data-reduced-motion='false']) #sky-canvas,
+  html:not([data-reduced-motion='false']) .obs-trigger-btn,
+  html:not([data-reduced-motion='false']) .hub-brand-link,
+  html:not([data-reduced-motion='false']) .obs-trigger-indicator,
+  html:not([data-reduced-motion='false']) #app-brand,
+  html:not([data-reduced-motion='false']) #app-header-controls,
+  html:not([data-reduced-motion='false']) #app-footer,
+  html:not([data-reduced-motion='false']) #manual-hide-hint,
+  html:not([data-reduced-motion='false']) #app-update-toast,
+  html:not([data-reduced-motion='false']) #lowlight-dim,
+  html:not([data-reduced-motion='false']) .hero-readable,
+  html:not([data-reduced-motion='false']) #app-header,
+  html:not([data-reduced-motion='false']) .chrome-icon-btn,
+  html:not([data-reduced-motion='false']) .share-copied-label,
+  html:not([data-reduced-motion='false']) .swatch-chip,
+  html:not([data-reduced-motion='false']) .test-live-btn,
+  html:not([data-reduced-motion='false']) .test-chip-btn,
+  html:not([data-reduced-motion='false']) .test-strike-btn,
+  html:not([data-reduced-motion='false']) .city-pin-core,
+  html:not([data-reduced-motion='false']) .city-pin-label,
+  html:not([data-reduced-motion='false']) #main-stage-content {
     transition: none;
   }
+}
+
+html[data-reduced-motion='true'] .pulse-bar,
+html[data-reduced-motion='true'] .city-pin-ring {
+  animation: none;
+}
+
+html[data-reduced-motion='true'] #sky-canvas,
+html[data-reduced-motion='true'] .obs-trigger-btn,
+html[data-reduced-motion='true'] .hub-brand-link,
+html[data-reduced-motion='true'] .obs-trigger-indicator,
+html[data-reduced-motion='true'] #app-brand,
+html[data-reduced-motion='true'] #app-header-controls,
+html[data-reduced-motion='true'] #app-footer,
+html[data-reduced-motion='true'] #manual-hide-hint,
+html[data-reduced-motion='true'] #app-update-toast,
+html[data-reduced-motion='true'] #lowlight-dim,
+html[data-reduced-motion='true'] .hero-readable,
+html[data-reduced-motion='true'] #app-header,
+html[data-reduced-motion='true'] .chrome-icon-btn,
+html[data-reduced-motion='true'] .share-copied-label,
+html[data-reduced-motion='true'] .swatch-chip,
+html[data-reduced-motion='true'] .test-live-btn,
+html[data-reduced-motion='true'] .test-chip-btn,
+html[data-reduced-motion='true'] .test-strike-btn,
+html[data-reduced-motion='true'] .city-pin-core,
+html[data-reduced-motion='true'] .city-pin-label,
+html[data-reduced-motion='true'] #main-stage-content {
+  transition: none;
 }
