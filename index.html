@@ -505,9 +505,19 @@
       aria-labelledby="globe-modal-title"
     ></div>
 
+    <!-- Keyboard-focusable restore button: active only during manual hide mode -->
+    <button
+      type="button"
+      id="manual-restore-btn"
+      class="manual-restore-btn"
+      hidden
+    >
+      UI 표시
+    </button>
+
     <!-- Manual-hide hint: shown briefly after entering manual hide -->
     <div id="manual-hide-hint" aria-hidden="true">
-      <span id="manual-hide-hint-label">화면 더블클릭으로 UI 표시</span>
+      <span id="manual-hide-hint-label">화면 더블클릭 또는 Esc 키로 UI 표시</span>
     </div>
 
     <!-- App update toast: shown briefly after an automatic update reload -->
