@@ -162,6 +162,14 @@ body[data-sky-tone='light'] .weather-mini-value {
   }
 }
 
+/* Short viewports (e.g., 320x256 at 400% zoom): un-fix the sticky header
+   so it does not obscure scrolled HUD content (WCAG 2.2 Technique C34). */
+@media (max-height: 420px) {
+  #app-header {
+    position: relative;
+  }
+}
+
 /* yunyun.page Hub Brand (dual logo in header): hub mark, vertical divider,
    and the service lockup (mark + name, linking to "/"). Both marks always
    share one size — Standard preset (32px marks, 18px divider) at >=640px,
@@ -986,6 +994,9 @@ body[data-sky-tone='light'] #app-update-toast {
   border-radius: 0;
   color: rgba(244, 248, 255, 0.96);
   box-shadow: none;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Bezel-less triggers on the always-dark globe card keep slate tones

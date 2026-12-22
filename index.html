@@ -47,7 +47,7 @@
       rel="stylesheet"
     />
   </head>
-  <body class="antialiased min-h-screen overflow-hidden select-none" data-sky-tone="dark">
+  <body class="antialiased min-h-dvh overflow-x-hidden overflow-y-auto select-none" data-sky-tone="dark">
     <!-- Layer 1-3: Fixed Fullscreen Sky, Interactive Weather Canvas & Cursor Light -->
     <div class="fixed inset-0 z-0 pointer-events-none overflow-hidden" aria-hidden="true">
       <div id="sky-gradient" class="absolute inset-0"></div>
@@ -56,7 +56,7 @@
     </div>
 
     <!-- Layer 4: Minimal Ambient HUD -->
-    <div id="app-hud" class="relative z-10 min-h-screen w-full flex flex-col justify-between">
+    <div id="app-hud" class="relative z-10 min-h-dvh w-full flex flex-col justify-between">
       <!-- Top Bar (bezel-less: floats directly on the sky) -->
       <header id="app-header" class="sticky top-0 z-30 w-full">
         <div
