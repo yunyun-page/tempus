@@ -115,13 +115,16 @@ describe('HudController', () => {
     expect(fakeDocument.documentElement.lang).toBe('ko');
 
     // Mini grid carries weather data only (location lives in the header),
-    // with dash placeholders while no snapshot is loaded yet.
+    // rendered as semantic <dt>/<dd> pairs with dash placeholders while no snapshot is loaded yet.
     const gridHtml = elements.get('hud-weather-grid')?.innerHTML ?? '';
     expect(gridHtml).not.toContain('대한민국');
-    expect(gridHtml).toContain('기온');
-    expect(gridHtml).toContain('상태');
-    expect(gridHtml).toContain('바람');
-    expect(gridHtml).toContain('일출 / 일몰');
+    expect(gridHtml).toContain('<dt class="weather-mini-label">기온</dt>');
+    expect(gridHtml).toContain('<dt class="weather-mini-label">상태</dt>');
+    expect(gridHtml).toContain('<dt class="weather-mini-label">바람</dt>');
+    expect(gridHtml).toContain('<dt class="weather-mini-label">일출 / 일몰</dt>');
+    expect(gridHtml).toContain('<dd class="weather-mini-value font-mono">—</dd>');
+    expect(gridHtml).toContain('<dd class="weather-mini-value">—</dd>');
+    expect(gridHtml).not.toContain('<span');
     expect(gridHtml).not.toContain('강수');
 
     // Swatches are click-to-copy buttons carrying their HEX value.
@@ -165,13 +168,17 @@ describe('HudController', () => {
 
     hud.update({ ...base, weather, effectivePrecip: { precipitationMm: 2.4, rainMm: 2.4, snowfallCm: 0 } });
     const rainy = elements.get('hud-weather-grid')?.innerHTML ?? '';
-    expect(rainy).toContain('강수');
-    expect(rainy).toContain('2.4 mm/h');
-    expect(rainy).toContain('7°C');
+    expect(rainy).toContain('<dt class="weather-mini-label">강수</dt>');
+    expect(rainy).toContain('<dd class="weather-mini-value font-mono">2.4 mm/h</dd>');
+    expect(rainy).toContain('<dd class="weather-mini-value font-mono">7°C</dd>');
+    expect(rainy.match(/<dt class="weather-mini-label">/g)?.length).toBe(5);
+    expect(rainy.match(/<dd class="weather-mini-value/g)?.length).toBe(5);
 
     hud.update({ ...base, weather, effectivePrecip: { precipitationMm: 0, rainMm: 0, snowfallCm: 0 } });
     const dry = elements.get('hud-weather-grid')?.innerHTML ?? '';
     expect(dry).not.toContain('강수');
+    expect(dry.match(/<dt class="weather-mini-label">/g)?.length).toBe(4);
+    expect(dry.match(/<dd class="weather-mini-value/g)?.length).toBe(4);
   });
 
   it('shows loading, initial error, live, and stale-error states on #hud-sync-label', () => {

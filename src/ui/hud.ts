@@ -226,7 +226,7 @@ export class HudController {
     grid.innerHTML = columns
       .map(
         (col) =>
-          `<div class="weather-mini-cell"><span class="weather-mini-label">${col.label}</span><span class="weather-mini-value${col.mono ? ' font-mono' : ''}">${col.value}</span></div>`,
+          `<div class="weather-mini-cell"><dt class="weather-mini-label">${col.label}</dt><dd class="weather-mini-value${col.mono ? ' font-mono' : ''}">${col.value}</dd></div>`,
       )
       .join('');
   }
