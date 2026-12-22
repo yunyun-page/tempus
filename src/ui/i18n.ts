@@ -64,6 +64,7 @@ export interface I18nPack {
   shareCopiedLabel: string;
   shareText: (phaseName: string, conditionLabel: string) => string;
   manualHideHintLabel: string;
+  manualRestoreLabel: string;
   appUpdatedToastLabel: string;
   copiedLabel: string;
   engineLoadingLabel: string;
@@ -134,7 +135,8 @@ export const I18N: Record<Lang, I18nPack> = {
     shareCopiedLabel: '링크 복사됨',
     shareText: (phaseName, conditionLabel) =>
       `${phaseName} 하늘 · ${conditionLabel} 날씨 — 실시간 월페이퍼 TEMPUS`,
-    manualHideHintLabel: '화면 더블클릭으로 UI 표시',
+    manualHideHintLabel: '화면 더블클릭 또는 Esc 키로 UI 표시',
+    manualRestoreLabel: 'UI 표시',
     appUpdatedToastLabel: '새 기상 전선이 도착해 하늘을 새로 단장했습니다',
     copiedLabel: '복사됨',
     engineLoadingLabel: '동기화 중',
@@ -214,7 +216,8 @@ export const I18N: Record<Lang, I18nPack> = {
     shareCopiedLabel: 'Link copied',
     shareText: (phaseName, conditionLabel) =>
       `${phaseName} sky · ${conditionLabel} — realtime wallpaper by TEMPUS`,
-    manualHideHintLabel: 'Double-click to show UI',
+    manualHideHintLabel: 'Double-click or press Esc to show UI',
+    manualRestoreLabel: 'Show UI',
     appUpdatedToastLabel: 'A fresh weather front arrived — sky updated',
     copiedLabel: 'Copied',
     engineLoadingLabel: 'Syncing',

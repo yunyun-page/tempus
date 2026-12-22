@@ -23,6 +23,7 @@ import { DynamicBrandLogo } from './ui/dynamicLogo';
 import { HudController } from './ui/hud';
 import { WeatherTestPanel, type WeatherOverride } from './ui/weatherTestPanel';
 import { I18N, type Lang } from './ui/i18n';
+import { isChromeFocusTarget, syncChromeInertState } from './ui/chromeVisibility';
 import { consumeJustUpdatedFlag, startAutoUpdate } from './utils/autoUpdate';
 
 const STORAGE_LANG_KEY = 'tempus_lang_v1';
@@ -79,6 +80,10 @@ function bootstrap(): void {
   const testToggleBtn = document.getElementById('weather-test-toggle');
   const zenToggleBtn = document.getElementById('zen-toggle-btn');
   const fullscreenToggleBtn = document.getElementById('fullscreen-toggle-btn');
+  const brandEl = document.getElementById('app-brand');
+  const headerControlsEl = document.getElementById('app-header-controls');
+  const footerEl = document.getElementById('app-footer');
+  const manualRestoreBtn = document.getElementById('manual-restore-btn') as HTMLButtonElement | null;
   const manualHintEl = document.getElementById('manual-hide-hint');
   const manualHintLabelEl = document.getElementById('manual-hide-hint-label');
   const updateToastEl = document.getElementById('app-update-toast');
@@ -220,7 +225,9 @@ function bootstrap(): void {
     onSelectMyLocation: () => {
       void selectMyLocation();
     },
-    onClose: () => {},
+    onClose: () => {
+      scheduleIdle();
+    },
   });
 
   const testPanel = new WeatherTestPanel(testPanelEl, testToggleBtn, {
@@ -271,6 +278,7 @@ function bootstrap(): void {
     }
     if (shareCopiedLabelEl) shareCopiedLabelEl.textContent = pack.shareCopiedLabel;
     if (manualHintLabelEl) manualHintLabelEl.textContent = pack.manualHideHintLabel;
+    if (manualRestoreBtn) manualRestoreBtn.textContent = pack.manualRestoreLabel;
     if (updateToastLabelEl) updateToastLabelEl.textContent = pack.appUpdatedToastLabel;
   };
   applyChromeLabels(state.lang);
@@ -292,9 +300,9 @@ function bootstrap(): void {
   document.getElementById('lang-ko-btn')?.addEventListener('click', () => setLang('ko'));
   document.getElementById('lang-en-btn')?.addEventListener('click', () => setLang('en'));
 
-  // Wallpaper chrome controls: manual hide (button / double-click) and
-  // 5s idle auto-hide, plus fullscreen. Pointer/touch only, no custom
-  // keyboard shortcuts. All timers/listeners are torn down on pagehide.
+  // Wallpaper chrome controls: manual hide (button / double-click / Escape) and
+  // 5s idle auto-hide, plus fullscreen. Keyboard input wakes idle chrome and
+  // focus inside chrome suspends hiding. All timers/listeners are torn down on pagehide.
   const IDLE_HIDE_MS = 5000;
   const IDLE_HIDE_SECONDS = IDLE_HIDE_MS / 1000;
   const MANUAL_HINT_MS = 2000;
@@ -305,9 +313,22 @@ function bootstrap(): void {
   let idleCountdownTimer: number | undefined;
   let manualHintTimer: number | undefined;
   const chromeCleanups: Array<() => void> = [];
+  const chromeElements = {
+    brandEl,
+    headerControlsEl,
+    footerEl,
+    manualRestoreBtn,
+  };
+
+  const syncChromeInert = () => {
+    syncChromeInertState(chromeElements, { idleHidden, manualHidden });
+  };
+  syncChromeInert();
 
   const panelIsOpen = () =>
     testPanelEl ? !testPanelEl.classList.contains('hidden') : false;
+
+  const focusInChrome = () => isChromeFocusTarget(document.activeElement);
 
   const setAutoHideBadge = (seconds: number) => {
     if (!autohideBadgeEl) return;
@@ -327,8 +348,17 @@ function bootstrap(): void {
   const scheduleIdle = () => {
     clearIdleTimers();
     setAutoHideBadge(IDLE_HIDE_SECONDS);
-    // Suspended while disabled, manually hidden, hovering chrome, or panel open.
-    if (!autoHideEnabled || manualHidden || overChrome || panelIsOpen()) return;
+    // Suspended while disabled, manually hidden, hovering/focusing chrome, or panel/modal open.
+    if (
+      !autoHideEnabled ||
+      manualHidden ||
+      overChrome ||
+      panelIsOpen() ||
+      globeModal.openState ||
+      focusInChrome()
+    ) {
+      return;
+    }
     const hideAt = Date.now() + IDLE_HIDE_MS;
     idleCountdownTimer = window.setInterval(() => {
       const remaining = Math.max(1, Math.ceil((hideAt - Date.now()) / 1000));
@@ -336,8 +366,12 @@ function bootstrap(): void {
     }, 250);
     idleTimer = window.setTimeout(() => {
       clearIdleTimers();
+      if (focusInChrome() || panelIsOpen() || globeModal.openState || manualHidden) {
+        return;
+      }
       idleHidden = true;
       document.body.dataset.idleHidden = 'true';
+      syncChromeInert();
       // No residual cursor refraction/interaction while the cursor is hidden.
       canvasEngine.clearPointer();
     }, IDLE_HIDE_MS);
@@ -347,16 +381,27 @@ function bootstrap(): void {
     if (idleHidden) {
       idleHidden = false;
       document.body.dataset.idleHidden = 'false';
+      syncChromeInert();
     }
-    const t = e?.target as HTMLElement | null | undefined;
-    overChrome =
-      typeof t?.closest === 'function'
-        ? Boolean(t.closest('#app-header, #app-footer'))
-        : false;
+    if (e && e.type !== 'keydown' && e.type !== 'focusin') {
+      const t = e.target as HTMLElement | null | undefined;
+      overChrome =
+        typeof t?.closest === 'function'
+          ? Boolean(t.closest('#app-header, #app-footer'))
+          : false;
+    }
     scheduleIdle();
   };
 
-  const setManualHidden = (next: boolean) => {
+  const setManualHidden = (
+    next: boolean,
+    options?: { keyboardActivated?: boolean; restoreFocus?: boolean },
+  ) => {
+    const activeEl = document.activeElement as HTMLElement | null;
+    const wasKeyboardFocused =
+      Boolean(options?.keyboardActivated) ||
+      Boolean(activeEl && typeof activeEl.matches === 'function' && activeEl.matches(':focus-visible'));
+
     manualHidden = next;
     document.body.dataset.manualHidden = String(next);
     zenToggleBtn?.setAttribute('aria-pressed', String(next));
@@ -367,21 +412,38 @@ function bootstrap(): void {
       idleHidden = false;
       document.body.dataset.idleHidden = 'false';
       testPanel.toggle(false);
+      syncChromeInert();
+      if (wasKeyboardFocused && manualRestoreBtn) {
+        manualRestoreBtn.focus({ preventScroll: true });
+      } else if (activeEl && isChromeFocusTarget(activeEl) && typeof activeEl.blur === 'function') {
+        activeEl.blur();
+      }
       manualHintEl?.classList.add('manual-hint-visible');
       window.clearTimeout(manualHintTimer);
       manualHintTimer = window.setTimeout(() => {
         manualHintEl?.classList.remove('manual-hint-visible');
       }, MANUAL_HINT_MS);
     } else {
+      syncChromeInert();
       manualHintEl?.classList.remove('manual-hint-visible');
       window.clearTimeout(manualHintTimer);
+      if (options?.restoreFocus && zenToggleBtn) {
+        zenToggleBtn.focus({ preventScroll: true });
+      }
       scheduleIdle();
     }
   };
 
-  const onZenToggleClick = () => setManualHidden(!manualHidden);
+  const onZenToggleClick = (e: MouseEvent) =>
+    setManualHidden(!manualHidden, { keyboardActivated: e.detail === 0 });
   zenToggleBtn?.addEventListener('click', onZenToggleClick);
   chromeCleanups.push(() => zenToggleBtn?.removeEventListener('click', onZenToggleClick));
+
+  const onManualRestoreClick = () => setManualHidden(false, { restoreFocus: true });
+  manualRestoreBtn?.addEventListener('click', onManualRestoreClick);
+  chromeCleanups.push(() =>
+    manualRestoreBtn?.removeEventListener('click', onManualRestoreClick),
+  );
 
   const onDblClick = (e: MouseEvent) => {
     const target = e.target as HTMLElement | null;
@@ -444,6 +506,7 @@ function bootstrap(): void {
       setAutoHideBadge(IDLE_HIDE_SECONDS);
       idleHidden = false;
       document.body.dataset.idleHidden = 'false';
+      syncChromeInert();
     } else {
       scheduleIdle();
     }
@@ -544,11 +607,26 @@ function bootstrap(): void {
     ['mousedown', { passive: true }],
     ['wheel', { passive: true }],
     ['touchstart', { passive: true }],
+    ['keydown', { capture: true }],
+    ['focusin', { capture: true }],
   ];
   for (const [type, opts] of activityEvents) {
     window.addEventListener(type, onIdleActivity, opts);
-    chromeCleanups.push(() => window.removeEventListener(type, onIdleActivity));
+    chromeCleanups.push(() => window.removeEventListener(type, onIdleActivity, opts));
   }
+
+  const onFocusOut = (e: FocusEvent) => {
+    if (isChromeFocusTarget(e.relatedTarget)) {
+      clearIdleTimers();
+      setAutoHideBadge(IDLE_HIDE_SECONDS);
+      return;
+    }
+    queueMicrotask(() => {
+      scheduleIdle();
+    });
+  };
+  window.addEventListener('focusout', onFocusOut);
+  chromeCleanups.push(() => window.removeEventListener('focusout', onFocusOut));
 
   // Opening the weather panel suspends idle hiding; closing resumes it.
   const panelObserver = new MutationObserver(() => {
@@ -614,16 +692,25 @@ function bootstrap(): void {
   window.addEventListener('pointerdown', onPointerDown);
   chromeCleanups.push(() => window.removeEventListener('pointerdown', onPointerDown));
 
-  // No custom keyboard shortcuts for wallpaper controls (pointer/touch
-  // only); Escape keeps its pre-existing modal/panel dismissal role.
+  // Escape closes globe modal first, weather test panel second, and exits
+  // manual hide mode (returning focus to #zen-toggle-btn) when both are closed.
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
     const target = e.target as HTMLElement | null;
     if (typeof target?.closest === 'function' && target.closest('input, textarea, [contenteditable]')) {
       return;
     }
-    if (globeModal.openState) globeModal.close();
-    testPanel.toggle(false);
+    if (globeModal.openState) {
+      globeModal.close();
+      return;
+    }
+    if (panelIsOpen()) {
+      testPanel.toggle(false);
+      return;
+    }
+    if (manualHidden) {
+      setManualHidden(false, { restoreFocus: true });
+    }
   };
   window.addEventListener('keydown', onKeyDown);
   chromeCleanups.push(() => window.removeEventListener('keydown', onKeyDown));
