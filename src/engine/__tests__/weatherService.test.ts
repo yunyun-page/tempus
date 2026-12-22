@@ -4,6 +4,8 @@ import {
   fetchLiveWeather,
   formatPlaceName,
   mapWmoCode,
+  requestPreciseGeolocation,
+  reverseGeocode,
 } from '../weatherService';
 
 describe('weatherService.mapWmoCode', () => {
@@ -121,33 +123,27 @@ describe('weatherService.fetchLiveWeather', () => {
   });
 });
 
-describe('weatherService.detectIpOrDefaultLocation reverseGeocode validation', () => {
+describe('weatherService.reverseGeocode', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('encodes coordinates rounded to 6 decimals when calling reverse-geocode', async () => {
+  it('encodes coordinates rounded to 6 decimals and resolves bilingual place names', async () => {
     const fetchMock = vi.fn(async (url: string) => {
-      if (url.includes('get.geojs.io')) {
+      if (url.includes('localityLanguage=ko')) {
         return {
           ok: true,
-          json: async () => ({
-            latitude: 37.56651234,
-            longitude: 126.97801234,
-            city: 'Seoul',
-            country: 'KR',
-            timezone: 'Asia/Seoul',
-          }),
+          json: async () => ({ city: '서울특별시', locality: '강남구', countryName: '대한민국' }),
         };
       }
       return {
         ok: true,
-        json: async () => ({ city: '서울', countryName: '대한민국' }),
+        json: async () => ({ city: 'Seoul', locality: 'Gangnam-gu', countryName: 'South Korea' }),
       };
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    await detectIpOrDefaultLocation();
+    const geo = await reverseGeocode(37.56651234, 126.97801234);
     const geoCalls = fetchMock.mock.calls
       .map(([url]) => url)
       .filter((url) => url.includes('api.bigdatacloud.net'));
@@ -156,23 +152,153 @@ describe('weatherService.detectIpOrDefaultLocation reverseGeocode validation', (
       expect(url).toContain('latitude=37.566512');
       expect(url).toContain('longitude=126.978012');
     }
+    expect(geo).toEqual({
+      name: { ko: '서울특별시 강남구', en: 'Seoul Gangnam-gu' },
+      country: { ko: '대한민국', en: 'South Korea' },
+    });
   });
 
-  it('skips reverse-geocode when IP coordinates are out of range', async () => {
-    const fetchMock = vi.fn(async () => ({
-      ok: true,
-      json: async () => ({
-        latitude: 120,
-        longitude: -200,
-        city: 'Fallback City',
-        country: 'XX',
-        timezone: 'UTC',
-      }),
-    }));
+  it('skips reverse-geocode when coordinates are out of range', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    expect(await reverseGeocode(120, -200)).toBeNull();
+    expect(await reverseGeocode(Number.NaN, 126.978)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('weatherService decoupled location detection and parallel weather fetch', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('detectIpOrDefaultLocation resolves after get.geojs.io without calling api.bigdatacloud.net', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.includes('get.geojs.io')) {
+        return {
+          ok: true,
+          json: async () => ({
+            latitude: 37.56651234,
+            longitude: 126.97801234,
+            city: 'Seoul',
+            country: 'South Korea',
+            timezone: 'Asia/Seoul',
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     const loc = await detectIpOrDefaultLocation();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(loc.name.en).toBe('Fallback City');
+    expect(fetchMock.mock.calls[0][0]).toContain('get.geojs.io');
+    expect(loc).toMatchObject({
+      id: 'current',
+      isCurrentLocation: true,
+      source: 'ip',
+      name: { ko: 'Seoul', en: 'Seoul' },
+      country: { ko: 'South Korea', en: 'South Korea' },
+      lat: 37.56651234,
+      lon: 126.97801234,
+      timeZone: 'Asia/Seoul',
+    });
+  });
+
+  it('requestPreciseGeolocation resolves after geolocation without calling api.bigdatacloud.net', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('navigator', {
+      geolocation: {
+        getCurrentPosition: (success: PositionCallback) => {
+          success({
+            coords: { latitude: 35.6762, longitude: 139.6503 },
+          } as GeolocationPosition);
+        },
+      },
+    });
+
+    const loc = await requestPreciseGeolocation();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(loc).toMatchObject({
+      id: 'current',
+      isCurrentLocation: true,
+      source: 'gps',
+      name: { ko: '현재 위치', en: 'Current Location' },
+      country: { ko: '', en: '' },
+      lat: 35.6762,
+      lon: 139.6503,
+    });
+  });
+
+  it('starts fetchLiveWeather immediately after get.geojs.io even when api.bigdatacloud.net stalls', async () => {
+    let geoIpEndMs = 0;
+    let openMeteoStartMs = 0;
+    const resolveReverseGeocodes: Array<(value: unknown) => void> = [];
+
+    const fetchMock = vi.fn((url: string) => {
+      if (url.includes('get.geojs.io')) {
+        return new Promise((resolve) => {
+          setTimeout(() => {
+            geoIpEndMs = performance.now();
+            resolve({
+              ok: true,
+              json: async () => ({
+                latitude: 37.5665,
+                longitude: 126.978,
+                city: 'Seoul',
+                country: 'South Korea',
+                timezone: 'Asia/Seoul',
+              }),
+            });
+          }, 10);
+        });
+      }
+      if (url.includes('api.open-meteo.com')) {
+        openMeteoStartMs = performance.now();
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            timezone: 'Asia/Seoul',
+            current: {
+              temperature_2m: 18.2,
+              weather_code: 0,
+              cloud_cover: 10,
+              wind_speed_10m: 2.5,
+              wind_direction_10m: 180,
+              precipitation: 0,
+              rain: 0,
+              snowfall: 0,
+              is_day: 1,
+            },
+            daily: { sunrise: ['2026-12-04T07:10'], sunset: ['2026-12-04T17:20'] },
+          }),
+        });
+      }
+      if (url.includes('api.bigdatacloud.net')) {
+        // Stalled reverse-geocode response (simulating an 8,000 ms hang)
+        return new Promise((resolve) => {
+          resolveReverseGeocodes.push(resolve);
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const loc = await detectIpOrDefaultLocation();
+    const weatherPromise = fetchLiveWeather(loc.lat, loc.lon, loc.timeZone);
+    const reverseGeoPromise = reverseGeocode(loc.lat, loc.lon);
+
+    const weather = await weatherPromise;
+    expect(weather.temperatureC).toBeCloseTo(18.2);
+    expect(openMeteoStartMs).toBeGreaterThanOrEqual(geoIpEndMs);
+    expect(openMeteoStartMs - geoIpEndMs).toBeLessThan(5);
+
+    // Clean up stalled reverse-geocode promises so no handles leak
+    for (const resolve of resolveReverseGeocodes) {
+      resolve({ ok: false, json: async () => ({}) });
+    }
+    await reverseGeoPromise;
   });
 });

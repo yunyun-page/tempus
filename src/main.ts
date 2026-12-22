@@ -16,6 +16,7 @@ import {
   fetchLiveWeather,
   locationFromCity,
   requestPreciseGeolocation,
+  reverseGeocode,
   watchGeolocationPermission,
   type LocationInfo,
   type WeatherSnapshot,
@@ -152,6 +153,22 @@ function bootstrap(): void {
   let locationRequestId = 0;
   let preciseInFlight = false;
 
+  function enrichLocationNameInBackground(reqId: number, targetLocation: LocationInfo): void {
+    if (targetLocation.source === 'default') return;
+
+    void reverseGeocode(targetLocation.lat, targetLocation.lon).then((geo) => {
+      if (!geo) return;
+      if (reqId !== locationRequestId) return;
+      if (state.location !== targetLocation) return;
+      if (targetLocation.source === 'ip' && state.location.source === 'gps') return;
+      if (!state.location.isCurrentLocation) return;
+
+      state.location.name = geo.name;
+      state.location.country = geo.country;
+      hudDirty = true;
+    });
+  }
+
   async function selectMyLocation(options?: { skipIpFallback?: boolean }): Promise<void> {
     const reqId = ++locationRequestId;
 
@@ -162,7 +179,9 @@ function bootstrap(): void {
             if (reqId !== locationRequestId || state.location.source === 'gps') return;
             state.location = ipLoc;
             hudDirty = true;
-            await syncWeatherForCurrentLocation();
+            const weatherPromise = syncWeatherForCurrentLocation();
+            enrichLocationNameInBackground(reqId, ipLoc);
+            await weatherPromise;
             globeModal.update(state.lang, state.location.id);
           })
         : Promise.resolve();
@@ -174,7 +193,9 @@ function bootstrap(): void {
       if (gpsLoc && reqId === locationRequestId) {
         state.location = gpsLoc;
         hudDirty = true;
-        await syncWeatherForCurrentLocation();
+        const weatherPromise = syncWeatherForCurrentLocation();
+        enrichLocationNameInBackground(reqId, gpsLoc);
+        await weatherPromise;
         globeModal.update(state.lang, state.location.id);
       }
     } finally {
