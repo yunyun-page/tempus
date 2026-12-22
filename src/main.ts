@@ -2,15 +2,10 @@ import './styles/main.css';
 import { DEFAULT_CITY, type CityPreset } from './engine/cities';
 import {
   getAnchoredKeyframes,
-  interpolateSky,
   type SkyKeyframe,
 } from './engine/skyPalette';
-import {
-  estimateSunAltitudeDeg,
-  getLocalTimeParts,
-  getSolarAzimuthDeg,
-  getSolarElevationDeg,
-} from './engine/solar';
+import { estimateSunAltitudeDeg } from './engine/solar';
+import { FrameInputCache } from './engine/frameCache';
 import {
   detectIpOrDefaultLocation,
   fetchLiveWeather,
@@ -115,7 +110,8 @@ function bootstrap(): void {
   const brandLogo = new DynamicBrandLogo(document.getElementById('tempus-brand-logo'));
 
   // Smooth sky hour transition when switching cities on the Globe map
-  let displayHourFloat = getLocalTimeParts(new Date(), state.location.timeZone).hourFloat;
+  const frameCache = new FrameInputCache();
+  let displayHourFloat = frameCache.getLocalTimeParts(new Date(), state.location.timeZone).hourFloat;
 
   // Latest phase/condition labels for the share sheet text.
   let sharePhaseName = '';
@@ -640,7 +636,7 @@ function bootstrap(): void {
     lastTs = ts;
 
     const now = new Date();
-    const timeParts = getLocalTimeParts(now, state.location.timeZone);
+    const timeParts = frameCache.getLocalTimeParts(now, state.location.timeZone);
 
     // Smoothly interpolate displayHourFloat toward the target hour
     // (real time, a tick preview, a test-panel time override, or a city
@@ -658,12 +654,15 @@ function bootstrap(): void {
     }
 
     const eff = getEffectiveWeather();
-    const solarElev = getSolarElevationDeg(now, state.location.lat, state.location.lon);
-    const sky = interpolateSky(displayHourFloat, state.keyframes, {
-      condition: eff.condition,
-      intensity: eff.intensity,
-      cloudCover: eff.cloudCover,
-    });
+    const solarPos = frameCache.getSolarPosition(now, state.location.lat, state.location.lon);
+    const solarElev = solarPos.elevationDeg;
+    const sky = frameCache.interpolateSky(
+      displayHourFloat,
+      state.keyframes,
+      eff.condition,
+      eff.intensity,
+      eff.cloudCover,
+    );
 
     sharePhaseName = sky.phaseName[state.lang];
     shareConditionLabel =
@@ -699,7 +698,7 @@ function bootstrap(): void {
       sunAzimuthDeg:
         previewActive
           ? undefined
-          : getSolarAzimuthDeg(now, state.location.lat, state.location.lon),
+          : solarPos.azimuthDeg,
       isDay: sky.isDay,
       condition: eff.condition,
       intensity: eff.intensity,
