@@ -2,6 +2,7 @@ import type { InterpolatedSky, WeatherCondition } from '../engine/skyPalette';
 import { formatHourToHM, type LocalTimeParts } from '../engine/solar';
 import type { LocationInfo, WeatherSnapshot } from '../engine/weatherService';
 import { I18N, type Lang } from './i18n';
+import { announceStatus } from './liveRegion';
 
 export interface HudUpdateInput {
   lang: Lang;
@@ -29,6 +30,8 @@ export class HudController {
   private lastTone: 'light' | 'dark' | null = null;
   private lastHexKey = '';
   private lastGridKey = '';
+  private lastWeatherRegionLabel = '';
+  private lastWeatherSyncState: 'loading' | 'live' | 'error' | null = null;
   private lastLang: Lang = 'ko';
   private copyTimers = new WeakMap<HTMLButtonElement, number>();
   private elCache = new Map<string, HTMLElement | null>();
@@ -124,6 +127,10 @@ export class HudController {
     // appears while precipitation is actually falling.
     const weatherGrid = this.el('hud-weather-grid');
     if (weatherGrid) {
+      if (this.lastWeatherRegionLabel !== pack.weatherGridLabel) {
+        this.lastWeatherRegionLabel = pack.weatherGridLabel;
+        weatherGrid.setAttribute('aria-label', pack.weatherGridLabel);
+      }
       const columns: Array<{ label: string; value: string; mono?: boolean }> = [
         {
           label: pack.tempGridLabel,
@@ -186,6 +193,12 @@ export class HudController {
 
     // 6. Sync Status (test mode is shown on the weather button itself)
     const syncLabel = this.el('hud-sync-label');
+    let syncTimeStr = '';
+    if (input.weather) {
+      const t = input.weather.fetchedAt;
+      syncTimeStr = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+    }
+
     if (syncLabel) {
       if (input.engineLoading) {
         syncLabel.textContent = pack.engineLoadingLabel;
@@ -194,18 +207,34 @@ export class HudController {
         syncLabel.textContent = pack.weatherError;
         syncLabel.dataset.state = 'error';
       } else if (input.weather) {
-        const t = input.weather.fetchedAt;
-        const hhmm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
         if (input.weatherFailed) {
-          syncLabel.textContent = `${pack.syncLive(hhmm)} · !`;
+          syncLabel.textContent = `${pack.syncLive(syncTimeStr)} · !`;
           syncLabel.dataset.state = 'error';
         } else {
-          syncLabel.textContent = pack.syncLive(hhmm);
+          syncLabel.textContent = pack.syncLive(syncTimeStr);
           delete syncLabel.dataset.state;
         }
       } else {
         syncLabel.textContent = pack.loadingWeather;
         syncLabel.dataset.state = 'loading';
+      }
+    }
+
+    if (!input.engineLoading) {
+      const nextSyncState: 'loading' | 'live' | 'error' = input.weatherFailed
+        ? 'error'
+        : input.weather
+          ? 'live'
+          : 'loading';
+
+      if (nextSyncState !== this.lastWeatherSyncState) {
+        const prevSyncState = this.lastWeatherSyncState;
+        this.lastWeatherSyncState = nextSyncState;
+        if (nextSyncState === 'error') {
+          announceStatus(pack.weatherError);
+        } else if (nextSyncState === 'live' && prevSyncState === 'error') {
+          announceStatus(pack.weatherRecovered(syncTimeStr));
+        }
       }
     }
   }
@@ -225,7 +254,7 @@ export class HudController {
     grid.innerHTML = columns
       .map(
         (col) =>
-          `<div class="weather-mini-cell"><span class="weather-mini-label">${col.label}</span><span class="weather-mini-value${col.mono ? ' font-mono' : ''}">${col.value}</span></div>`,
+          `<div class="weather-mini-cell"><dt class="weather-mini-label">${col.label}</dt><dd class="weather-mini-value${col.mono ? ' font-mono' : ''}">${col.value}</dd></div>`,
       )
       .join('');
   }
@@ -246,6 +275,7 @@ export class HudController {
         const label = btn.querySelector('.swatch-hex');
         if (label) label.textContent = I18N[this.lastLang].copiedLabel;
         btn.dataset.copied = 'true';
+        announceStatus(I18N[this.lastLang].swatchCopiedAnnouncement(hex), { force: true });
         const prevTimer = this.copyTimers.get(btn);
         if (prevTimer !== undefined) window.clearTimeout(prevTimer);
         const timer = window.setTimeout(() => {

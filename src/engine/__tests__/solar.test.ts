@@ -7,6 +7,7 @@ import {
   getMoonPhase,
   getSolarAzimuthDeg,
   getSolarElevationDeg,
+  getSolarPosition,
 } from '../solar';
 
 describe('solar utilities', () => {
@@ -57,6 +58,21 @@ describe('solar utilities', () => {
     for (const az of [azMorning, azNoon, azEvening]) {
       expect(az).toBeGreaterThanOrEqual(0);
       expect(az).toBeLessThan(360);
+    }
+  });
+
+  it('computes identical elevation and azimuth via getSolarPosition', () => {
+    const cases: Array<[Date, number, number]> = [
+      [new Date('2026-06-21T00:00:00Z'), 37.5665, 126.978], // Seoul morning
+      [new Date('2026-06-21T03:00:00Z'), 37.5665, 126.978], // Seoul summer noon
+      [new Date('2026-06-21T15:00:00Z'), 37.5665, 126.978], // Seoul midnight
+      [new Date('2026-12-21T17:00:00Z'), 40.7128, -74.006], // New York winter noon
+      [new Date('2026-03-20T01:30:00Z'), -33.8688, 151.2093], // Sydney equinox
+    ];
+    for (const [date, lat, lon] of cases) {
+      const pos = getSolarPosition(date, lat, lon);
+      expect(pos.elevationDeg).toBe(getSolarElevationDeg(date, lat, lon));
+      expect(pos.azimuthDeg).toBe(getSolarAzimuthDeg(date, lat, lon));
     }
   });
 

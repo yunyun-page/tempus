@@ -2,20 +2,16 @@ import './styles/main.css';
 import { DEFAULT_CITY, type CityPreset } from './engine/cities';
 import {
   getAnchoredKeyframes,
-  interpolateSky,
   type SkyKeyframe,
 } from './engine/skyPalette';
-import {
-  estimateSunAltitudeDeg,
-  getLocalTimeParts,
-  getSolarAzimuthDeg,
-  getSolarElevationDeg,
-} from './engine/solar';
+import { estimateSunAltitudeDeg } from './engine/solar';
+import { FrameInputCache } from './engine/frameCache';
 import {
   detectIpOrDefaultLocation,
   fetchLiveWeather,
   locationFromCity,
   requestPreciseGeolocation,
+  reverseGeocode,
   watchGeolocationPermission,
   type LocationInfo,
   type WeatherSnapshot,
@@ -27,7 +23,10 @@ import { DynamicBrandLogo } from './ui/dynamicLogo';
 import { HudController } from './ui/hud';
 import { WeatherTestPanel, type WeatherOverride } from './ui/weatherTestPanel';
 import { I18N, type Lang } from './ui/i18n';
+import { isChromeFocusTarget, syncChromeInertState } from './ui/chromeVisibility';
+import { announceStatus } from './ui/liveRegion';
 import { consumeJustUpdatedFlag, startAutoUpdate } from './utils/autoUpdate';
+import { createIdleAutoHide } from './utils/idleAutoHide';
 
 const STORAGE_LANG_KEY = 'tempus_lang_v1';
 const STORAGE_AUTOHIDE_KEY = 'tempus_autohide_v1';
@@ -75,12 +74,18 @@ function getInitialLang(): Lang {
 
 function bootstrap(): void {
   const canvasEl = document.getElementById('sky-canvas') as HTMLCanvasElement | null;
+  const hubBrandLink = document.querySelector<HTMLElement>('.hub-brand-link');
+  const langSwitcherGroup = document.getElementById('lang-switcher-group');
   const globeModalEl = document.getElementById('globe-modal');
   const globeTriggerBtn = document.getElementById('globe-trigger-btn');
   const testPanelEl = document.getElementById('weather-test-panel');
   const testToggleBtn = document.getElementById('weather-test-toggle');
   const zenToggleBtn = document.getElementById('zen-toggle-btn');
   const fullscreenToggleBtn = document.getElementById('fullscreen-toggle-btn');
+  const brandEl = document.getElementById('app-brand');
+  const headerControlsEl = document.getElementById('app-header-controls');
+  const footerEl = document.getElementById('app-footer');
+  const manualRestoreBtn = document.getElementById('manual-restore-btn') as HTMLButtonElement | null;
   const manualHintEl = document.getElementById('manual-hide-hint');
   const manualHintLabelEl = document.getElementById('manual-hide-hint-label');
   const updateToastEl = document.getElementById('app-update-toast');
@@ -114,7 +119,8 @@ function bootstrap(): void {
   const brandLogo = new DynamicBrandLogo(document.getElementById('tempus-brand-logo'));
 
   // Smooth sky hour transition when switching cities on the Globe map
-  let displayHourFloat = getLocalTimeParts(new Date(), state.location.timeZone).hourFloat;
+  const frameCache = new FrameInputCache();
+  let displayHourFloat = frameCache.getLocalTimeParts(new Date(), state.location.timeZone).hourFloat;
 
   // Latest phase/condition labels for the share sheet text.
   let sharePhaseName = '';
@@ -152,6 +158,22 @@ function bootstrap(): void {
   let locationRequestId = 0;
   let preciseInFlight = false;
 
+  function enrichLocationNameInBackground(reqId: number, targetLocation: LocationInfo): void {
+    if (targetLocation.source === 'default') return;
+
+    void reverseGeocode(targetLocation.lat, targetLocation.lon).then((geo) => {
+      if (!geo) return;
+      if (reqId !== locationRequestId) return;
+      if (state.location !== targetLocation) return;
+      if (targetLocation.source === 'ip' && state.location.source === 'gps') return;
+      if (!state.location.isCurrentLocation) return;
+
+      state.location.name = geo.name;
+      state.location.country = geo.country;
+      hudDirty = true;
+    });
+  }
+
   async function selectMyLocation(options?: { skipIpFallback?: boolean }): Promise<void> {
     const reqId = ++locationRequestId;
 
@@ -162,7 +184,9 @@ function bootstrap(): void {
             if (reqId !== locationRequestId || state.location.source === 'gps') return;
             state.location = ipLoc;
             hudDirty = true;
-            await syncWeatherForCurrentLocation();
+            const weatherPromise = syncWeatherForCurrentLocation();
+            enrichLocationNameInBackground(reqId, ipLoc);
+            await weatherPromise;
             globeModal.update(state.lang, state.location.id);
           })
         : Promise.resolve();
@@ -174,7 +198,9 @@ function bootstrap(): void {
       if (gpsLoc && reqId === locationRequestId) {
         state.location = gpsLoc;
         hudDirty = true;
-        await syncWeatherForCurrentLocation();
+        const weatherPromise = syncWeatherForCurrentLocation();
+        enrichLocationNameInBackground(reqId, gpsLoc);
+        await weatherPromise;
         globeModal.update(state.lang, state.location.id);
       }
     } finally {
@@ -201,7 +227,9 @@ function bootstrap(): void {
     onSelectMyLocation: () => {
       void selectMyLocation();
     },
-    onClose: () => {},
+    onClose: () => {
+      scheduleIdle();
+    },
   });
 
   const testPanel = new WeatherTestPanel(testPanelEl, testToggleBtn, {
@@ -225,19 +253,31 @@ function bootstrap(): void {
     }
   });
 
+  const IDLE_HIDE_MS = 5000;
+  const IDLE_HIDE_SECONDS = IDLE_HIDE_MS / 1000;
+
+  const updateAutoHideLabel = (lang: Lang = state.lang) => {
+    if (!autohideToggleBtn) return;
+    const pack = I18N[lang];
+    const badgeText = autohideBadgeEl?.textContent?.trim() || `${IDLE_HIDE_SECONDS}s`;
+    const autoLabel = autoHideEnabled
+      ? `${pack.autohideOnLabel} ${badgeText}`
+      : pack.autohideOffLabel;
+    autohideToggleBtn.setAttribute('aria-label', autoLabel);
+    autohideToggleBtn.setAttribute('title', autoLabel);
+  };
+
   const applyChromeLabels = (lang: Lang) => {
     const pack = I18N[lang];
+    hubBrandLink?.setAttribute('aria-label', pack.hubLinkLabel);
+    langSwitcherGroup?.setAttribute('aria-label', pack.languageGroupLabel);
     zenToggleBtn?.setAttribute('aria-label', pack.zenToggleLabel);
     zenToggleBtn?.setAttribute('title', pack.zenToggleLabel);
     fullscreenToggleBtn?.setAttribute('aria-label', pack.fullscreenToggleLabel);
     fullscreenToggleBtn?.setAttribute('title', pack.fullscreenToggleLabel);
     shareBtn?.setAttribute('aria-label', pack.shareLabel);
     shareBtn?.setAttribute('title', pack.shareLabel);
-    if (autohideToggleBtn) {
-      const autoLabel = autoHideEnabled ? pack.autohideOnLabel : pack.autohideOffLabel;
-      autohideToggleBtn.setAttribute('aria-label', autoLabel);
-      autohideToggleBtn.setAttribute('title', autoLabel);
-    }
+    updateAutoHideLabel(lang);
     if (lowlightToggleBtn) {
       const lowLabel =
         lowLightMode === 'auto'
@@ -250,6 +290,7 @@ function bootstrap(): void {
     }
     if (shareCopiedLabelEl) shareCopiedLabelEl.textContent = pack.shareCopiedLabel;
     if (manualHintLabelEl) manualHintLabelEl.textContent = pack.manualHideHintLabel;
+    if (manualRestoreBtn) manualRestoreBtn.textContent = pack.manualRestoreLabel;
     if (updateToastLabelEl) updateToastLabelEl.textContent = pack.appUpdatedToastLabel;
   };
   applyChromeLabels(state.lang);
@@ -271,22 +312,32 @@ function bootstrap(): void {
   document.getElementById('lang-ko-btn')?.addEventListener('click', () => setLang('ko'));
   document.getElementById('lang-en-btn')?.addEventListener('click', () => setLang('en'));
 
-  // Wallpaper chrome controls: manual hide (button / double-click) and
-  // 5s idle auto-hide, plus fullscreen. Pointer/touch only, no custom
-  // keyboard shortcuts. All timers/listeners are torn down on pagehide.
-  const IDLE_HIDE_MS = 5000;
-  const IDLE_HIDE_SECONDS = IDLE_HIDE_MS / 1000;
+  // Wallpaper chrome controls: manual hide (button / double-click / Escape) and
+  // 5s idle auto-hide, plus fullscreen. Keyboard input wakes idle chrome and
+  // focus inside chrome suspends hiding. All timers/listeners are torn down on pagehide.
   const MANUAL_HINT_MS = 2000;
   let manualHidden = false;
-  let idleHidden = false;
-  let overChrome = false;
-  let idleTimer: number | undefined;
-  let idleCountdownTimer: number | undefined;
   let manualHintTimer: number | undefined;
   const chromeCleanups: Array<() => void> = [];
+  const chromeElements = {
+    brandEl,
+    headerControlsEl,
+    footerEl,
+    manualRestoreBtn,
+  };
+
+  const syncChromeInert = () => {
+    syncChromeInertState(chromeElements, {
+      idleHidden: document.body.dataset.idleHidden === 'true',
+      manualHidden,
+    });
+  };
+  syncChromeInert();
 
   const panelIsOpen = () =>
     testPanelEl ? !testPanelEl.classList.contains('hidden') : false;
+
+  const focusInChrome = () => isChromeFocusTarget(document.activeElement);
 
   const setAutoHideBadge = (seconds: number) => {
     if (!autohideBadgeEl) return;
@@ -294,73 +345,128 @@ function bootstrap(): void {
     if (autohideBadgeEl.textContent !== text) {
       autohideBadgeEl.textContent = text;
     }
+    if (autoHideEnabled) {
+      updateAutoHideLabel();
+    }
   };
 
+  const idleAutoHide = createIdleAutoHide({
+    idleHideMs: IDLE_HIDE_MS,
+    isEnabled: () => autoHideEnabled,
+    isManualHidden: () => manualHidden,
+    isPanelOpen: panelIsOpen,
+    // #5: suspend idle hiding while the globe modal is open or focus is inside chrome.
+    isSuspended: () => globeModal.openState || focusInChrome(),
+    onIdleHiddenChange: (hidden) => {
+      document.body.dataset.idleHidden = String(hidden);
+      syncChromeInert();
+      if (hidden) {
+        // No residual cursor refraction/interaction while the cursor is hidden.
+        canvasEngine.clearPointer();
+      }
+    },
+    onBadgeChange: setAutoHideBadge,
+  });
+
   const clearIdleTimers = () => {
-    window.clearTimeout(idleTimer);
-    window.clearInterval(idleCountdownTimer);
-    idleTimer = undefined;
-    idleCountdownTimer = undefined;
+    idleAutoHide.clear();
   };
 
   const scheduleIdle = () => {
-    clearIdleTimers();
-    setAutoHideBadge(IDLE_HIDE_SECONDS);
-    // Suspended while disabled, manually hidden, hovering chrome, or panel open.
-    if (!autoHideEnabled || manualHidden || overChrome || panelIsOpen()) return;
-    const hideAt = Date.now() + IDLE_HIDE_MS;
-    idleCountdownTimer = window.setInterval(() => {
-      const remaining = Math.max(1, Math.ceil((hideAt - Date.now()) / 1000));
-      setAutoHideBadge(remaining);
-    }, 250);
-    idleTimer = window.setTimeout(() => {
-      clearIdleTimers();
-      idleHidden = true;
-      document.body.dataset.idleHidden = 'true';
-      // No residual cursor refraction/interaction while the cursor is hidden.
-      canvasEngine.clearPointer();
-    }, IDLE_HIDE_MS);
+    idleAutoHide.schedule();
   };
+
+  const isOverChromeTarget = (e?: Event): boolean => {
+    const t = e?.target as HTMLElement | null | undefined;
+    return typeof t?.closest === 'function'
+      ? Boolean(t.closest('#app-header, #app-footer'))
+      : false;
+  };
+
+  const hoveredChrome = new Set<HTMLElement>();
+  for (const id of ['app-header', 'app-footer']) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const onChromeEnter = () => {
+      hoveredChrome.add(el);
+      idleAutoHide.setOverChrome(true);
+    };
+    const onChromeLeave = () => {
+      hoveredChrome.delete(el);
+      idleAutoHide.setOverChrome(hoveredChrome.size > 0);
+    };
+    el.addEventListener('pointerenter', onChromeEnter);
+    el.addEventListener('pointerleave', onChromeLeave);
+    chromeCleanups.push(() => {
+      el.removeEventListener('pointerenter', onChromeEnter);
+      el.removeEventListener('pointerleave', onChromeLeave);
+    });
+  }
 
   const noteActivity = (e?: Event) => {
-    if (idleHidden) {
-      idleHidden = false;
-      document.body.dataset.idleHidden = 'false';
+    if (e) {
+      // #5: keyboard/focus-in activity wakes idle chrome but must not change pointer hover state.
+      if (e.type === 'keydown' || e.type === 'focusin') {
+        idleAutoHide.noteActivity();
+      } else {
+        const over = isOverChromeTarget(e);
+        if (!over) hoveredChrome.clear();
+        idleAutoHide.noteActivity({ overChrome: over });
+      }
+    } else {
+      idleAutoHide.noteActivity();
     }
-    const t = e?.target as HTMLElement | null | undefined;
-    overChrome =
-      typeof t?.closest === 'function'
-        ? Boolean(t.closest('#app-header, #app-footer'))
-        : false;
-    scheduleIdle();
   };
 
-  const setManualHidden = (next: boolean) => {
+  const setManualHidden = (
+    next: boolean,
+    options?: { keyboardActivated?: boolean; restoreFocus?: boolean },
+  ) => {
+    const activeEl = document.activeElement as HTMLElement | null;
+    const wasKeyboardFocused =
+      Boolean(options?.keyboardActivated) ||
+      Boolean(activeEl && typeof activeEl.matches === 'function' && activeEl.matches(':focus-visible'));
+
     manualHidden = next;
     document.body.dataset.manualHidden = String(next);
     zenToggleBtn?.setAttribute('aria-pressed', String(next));
     if (zenToggleBtn) zenToggleBtn.dataset.active = String(next);
     clearIdleTimers();
-    setAutoHideBadge(IDLE_HIDE_SECONDS);
     if (next) {
-      idleHidden = false;
-      document.body.dataset.idleHidden = 'false';
+      idleAutoHide.resetIdleHidden();
       testPanel.toggle(false);
+      syncChromeInert();
+      if (wasKeyboardFocused && manualRestoreBtn) {
+        manualRestoreBtn.focus({ preventScroll: true });
+      } else if (activeEl && isChromeFocusTarget(activeEl) && typeof activeEl.blur === 'function') {
+        activeEl.blur();
+      }
       manualHintEl?.classList.add('manual-hint-visible');
       window.clearTimeout(manualHintTimer);
       manualHintTimer = window.setTimeout(() => {
         manualHintEl?.classList.remove('manual-hint-visible');
       }, MANUAL_HINT_MS);
     } else {
+      syncChromeInert();
       manualHintEl?.classList.remove('manual-hint-visible');
       window.clearTimeout(manualHintTimer);
+      if (options?.restoreFocus && zenToggleBtn) {
+        zenToggleBtn.focus({ preventScroll: true });
+      }
       scheduleIdle();
     }
   };
 
-  const onZenToggleClick = () => setManualHidden(!manualHidden);
+  const onZenToggleClick = (e: MouseEvent) =>
+    setManualHidden(!manualHidden, { keyboardActivated: e.detail === 0 });
   zenToggleBtn?.addEventListener('click', onZenToggleClick);
   chromeCleanups.push(() => zenToggleBtn?.removeEventListener('click', onZenToggleClick));
+
+  const onManualRestoreClick = () => setManualHidden(false, { restoreFocus: true });
+  manualRestoreBtn?.addEventListener('click', onManualRestoreClick);
+  chromeCleanups.push(() =>
+    manualRestoreBtn?.removeEventListener('click', onManualRestoreClick),
+  );
 
   const onDblClick = (e: MouseEvent) => {
     const target = e.target as HTMLElement | null;
@@ -405,10 +511,7 @@ function bootstrap(): void {
     if (!autohideToggleBtn) return;
     autohideToggleBtn.dataset.active = String(autoHideEnabled);
     autohideToggleBtn.setAttribute('aria-pressed', String(autoHideEnabled));
-    const pack = I18N[state.lang];
-    const label = autoHideEnabled ? pack.autohideOnLabel : pack.autohideOffLabel;
-    autohideToggleBtn.setAttribute('aria-label', label);
-    autohideToggleBtn.setAttribute('title', label);
+    updateAutoHideLabel();
   };
   const onAutoHideToggle = () => {
     autoHideEnabled = !autoHideEnabled;
@@ -420,9 +523,7 @@ function bootstrap(): void {
     applyAutoHideState();
     if (!autoHideEnabled) {
       clearIdleTimers();
-      setAutoHideBadge(IDLE_HIDE_SECONDS);
-      idleHidden = false;
-      document.body.dataset.idleHidden = 'false';
+      idleAutoHide.resetIdleHidden();
     } else {
       scheduleIdle();
     }
@@ -488,6 +589,7 @@ function bootstrap(): void {
       return;
     }
     if (shareBtn) shareBtn.dataset.copied = 'true';
+    announceStatus(I18N[state.lang].shareCopiedLabel, { force: true });
     window.clearTimeout(shareFeedbackTimer);
     shareFeedbackTimer = window.setTimeout(() => {
       if (shareBtn) delete shareBtn.dataset.copied;
@@ -519,21 +621,33 @@ function bootstrap(): void {
 
   const onIdleActivity = (e: Event) => noteActivity(e);
   const activityEvents: Array<[string, AddEventListenerOptions]> = [
-    ['mousemove', { passive: true }],
-    ['mousedown', { passive: true }],
     ['wheel', { passive: true }],
     ['touchstart', { passive: true }],
+    ['keydown', { capture: true }],
+    ['focusin', { capture: true }],
   ];
   for (const [type, opts] of activityEvents) {
     window.addEventListener(type, onIdleActivity, opts);
-    chromeCleanups.push(() => window.removeEventListener(type, onIdleActivity));
+    chromeCleanups.push(() => window.removeEventListener(type, onIdleActivity, opts));
   }
+
+  const onFocusOut = (e: FocusEvent) => {
+    if (isChromeFocusTarget(e.relatedTarget)) {
+      clearIdleTimers();
+      setAutoHideBadge(IDLE_HIDE_SECONDS);
+      return;
+    }
+    queueMicrotask(() => {
+      scheduleIdle();
+    });
+  };
+  window.addEventListener('focusout', onFocusOut);
+  chromeCleanups.push(() => window.removeEventListener('focusout', onFocusOut));
 
   // Opening the weather panel suspends idle hiding; closing resumes it.
   const panelObserver = new MutationObserver(() => {
     if (panelIsOpen()) {
       clearIdleTimers();
-      setAutoHideBadge(IDLE_HIDE_SECONDS);
     } else {
       scheduleIdle();
     }
@@ -562,7 +676,7 @@ function bootstrap(): void {
   }
 
   const onPointerMove = (e: PointerEvent) => {
-    noteActivity(e);
+    noteActivity();
     // Cursor physics/refraction only track fine pointers (mouse/pen);
     // touch movement never feeds the effects.
     if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
@@ -593,16 +707,25 @@ function bootstrap(): void {
   window.addEventListener('pointerdown', onPointerDown);
   chromeCleanups.push(() => window.removeEventListener('pointerdown', onPointerDown));
 
-  // No custom keyboard shortcuts for wallpaper controls (pointer/touch
-  // only); Escape keeps its pre-existing modal/panel dismissal role.
+  // Escape closes globe modal first, weather test panel second, and exits
+  // manual hide mode (returning focus to #zen-toggle-btn) when both are closed.
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;
     const target = e.target as HTMLElement | null;
     if (typeof target?.closest === 'function' && target.closest('input, textarea, [contenteditable]')) {
       return;
     }
-    if (globeModal.openState) globeModal.close();
-    testPanel.toggle(false);
+    if (globeModal.openState) {
+      globeModal.close();
+      return;
+    }
+    if (panelIsOpen()) {
+      testPanel.toggle(false);
+      return;
+    }
+    if (manualHidden) {
+      setManualHidden(false, { restoreFocus: true });
+    }
   };
   window.addEventListener('keydown', onKeyDown);
   chromeCleanups.push(() => window.removeEventListener('keydown', onKeyDown));
@@ -619,7 +742,7 @@ function bootstrap(): void {
     lastTs = ts;
 
     const now = new Date();
-    const timeParts = getLocalTimeParts(now, state.location.timeZone);
+    const timeParts = frameCache.getLocalTimeParts(now, state.location.timeZone);
 
     // Smoothly interpolate displayHourFloat toward the target hour
     // (real time, a tick preview, a test-panel time override, or a city
@@ -637,12 +760,15 @@ function bootstrap(): void {
     }
 
     const eff = getEffectiveWeather();
-    const solarElev = getSolarElevationDeg(now, state.location.lat, state.location.lon);
-    const sky = interpolateSky(displayHourFloat, state.keyframes, {
-      condition: eff.condition,
-      intensity: eff.intensity,
-      cloudCover: eff.cloudCover,
-    });
+    const solarPos = frameCache.getSolarPosition(now, state.location.lat, state.location.lon);
+    const solarElev = solarPos.elevationDeg;
+    const sky = frameCache.interpolateSky(
+      displayHourFloat,
+      state.keyframes,
+      eff.condition,
+      eff.intensity,
+      eff.cloudCover,
+    );
 
     sharePhaseName = sky.phaseName[state.lang];
     shareConditionLabel =
@@ -678,7 +804,7 @@ function bootstrap(): void {
       sunAzimuthDeg:
         previewActive
           ? undefined
-          : getSolarAzimuthDeg(now, state.location.lat, state.location.lon),
+          : solarPos.azimuthDeg,
       isDay: sky.isDay,
       condition: eff.condition,
       intensity: eff.intensity,

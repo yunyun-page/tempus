@@ -25,4 +25,18 @@ describe('i18n packs', () => {
     walk(I18N.ko);
     walk(I18N.en);
   });
+
+  it('provides distinct localized ARIA labels for ko and en', () => {
+    const ariaKeys = [
+      'hubLinkLabel',
+      'languageGroupLabel',
+      'weatherGridLabel',
+      'testPanelTitle',
+    ] as const;
+    for (const key of ariaKeys) {
+      expect(I18N.ko[key].trim()).not.toBe('');
+      expect(I18N.en[key].trim()).not.toBe('');
+      expect(I18N.ko[key]).not.toBe(I18N.en[key]);
+    }
+  });
 });

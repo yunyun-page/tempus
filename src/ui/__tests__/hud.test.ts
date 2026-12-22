@@ -115,13 +115,16 @@ describe('HudController', () => {
     expect(fakeDocument.documentElement.lang).toBe('ko');
 
     // Mini grid carries weather data only (location lives in the header),
-    // with dash placeholders while no snapshot is loaded yet.
+    // rendered as semantic <dt>/<dd> pairs with dash placeholders while no snapshot is loaded yet.
     const gridHtml = elements.get('hud-weather-grid')?.innerHTML ?? '';
     expect(gridHtml).not.toContain('대한민국');
-    expect(gridHtml).toContain('기온');
-    expect(gridHtml).toContain('상태');
-    expect(gridHtml).toContain('바람');
-    expect(gridHtml).toContain('일출 / 일몰');
+    expect(gridHtml).toContain('<dt class="weather-mini-label">기온</dt>');
+    expect(gridHtml).toContain('<dt class="weather-mini-label">상태</dt>');
+    expect(gridHtml).toContain('<dt class="weather-mini-label">바람</dt>');
+    expect(gridHtml).toContain('<dt class="weather-mini-label">일출 / 일몰</dt>');
+    expect(gridHtml).toContain('<dd class="weather-mini-value font-mono">—</dd>');
+    expect(gridHtml).toContain('<dd class="weather-mini-value">—</dd>');
+    expect(gridHtml).not.toContain('<span');
     expect(gridHtml).not.toContain('강수');
 
     // Swatches are click-to-copy buttons carrying their HEX value.
@@ -165,13 +168,17 @@ describe('HudController', () => {
 
     hud.update({ ...base, weather, effectivePrecip: { precipitationMm: 2.4, rainMm: 2.4, snowfallCm: 0 } });
     const rainy = elements.get('hud-weather-grid')?.innerHTML ?? '';
-    expect(rainy).toContain('강수');
-    expect(rainy).toContain('2.4 mm/h');
-    expect(rainy).toContain('7°C');
+    expect(rainy).toContain('<dt class="weather-mini-label">강수</dt>');
+    expect(rainy).toContain('<dd class="weather-mini-value font-mono">2.4 mm/h</dd>');
+    expect(rainy).toContain('<dd class="weather-mini-value font-mono">7°C</dd>');
+    expect(rainy.match(/<dt class="weather-mini-label">/g)?.length).toBe(5);
+    expect(rainy.match(/<dd class="weather-mini-value/g)?.length).toBe(5);
 
     hud.update({ ...base, weather, effectivePrecip: { precipitationMm: 0, rainMm: 0, snowfallCm: 0 } });
     const dry = elements.get('hud-weather-grid')?.innerHTML ?? '';
     expect(dry).not.toContain('강수');
+    expect(dry.match(/<dt class="weather-mini-label">/g)?.length).toBe(4);
+    expect(dry.match(/<dd class="weather-mini-value/g)?.length).toBe(4);
   });
 
   it('shows loading, initial error, live, and stale-error states on #hud-sync-label', () => {
@@ -259,5 +266,103 @@ describe('HudController', () => {
     await Promise.resolve();
     expect(btn.dataset.copied).toBe('true');
     expect(label.textContent).toBe(I18N.ko.copiedLabel);
+    expect(elements.get('sr-status-region')?.textContent).toBe(
+      I18N.ko.swatchCopiedAnnouncement('#112233'),
+    );
+  });
+
+  it('updates #hud-weather-grid aria-label for ko and en', () => {
+    const { elements } = installFakeDocument();
+    const hud = new HudController();
+    const base = makeInput();
+
+    hud.update({ ...base, lang: 'ko' });
+    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(
+      I18N.ko.weatherGridLabel,
+    );
+
+    hud.update({ ...base, lang: 'en' });
+    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(
+      I18N.en.weatherGridLabel,
+    );
+  });
+
+  it('announces weather sync error and recovery transitions once without repeating on per-second ticks', () => {
+    const { elements } = installFakeDocument();
+    const hud = new HudController();
+    const base = makeInput();
+    const fetchedAt = new Date(2026, 11, 19, 9, 5);
+    const weather = {
+      condition: 'clear' as const,
+      intensity: 'light' as const,
+      label: { ko: '맑음', en: 'Clear' },
+      wmoCode: 0,
+      temperatureC: 10,
+      cloudCover: 0,
+      windSpeedMs: 1,
+      windDirectionDeg: 0,
+      precipitationMm: 0,
+      rainMm: 0,
+      snowfallCm: 0,
+      isDay: true,
+      sunriseHour: 7,
+      sunsetHour: 17,
+      timeZone: 'Asia/Seoul',
+      fetchedAt,
+    };
+
+    const statusRegion = new FakeElement();
+    const writes: string[] = [];
+    let currentText = '';
+    Object.defineProperty(statusRegion, 'textContent', {
+      get: () => currentText,
+      set: (value: string) => {
+        currentText = value;
+        writes.push(value);
+      },
+    });
+    elements.set('sr-status-region', statusRegion);
+
+    // Initial loading and normal live load should not announce errors or recoveries
+    hud.update({ ...base, weather: null, weatherFailed: false });
+    hud.update({ ...base, weather: null, weatherFailed: false });
+    hud.update({ ...base, weather, weatherFailed: false });
+    expect(writes).toEqual([]);
+
+    // Transition into stale error state announces once
+    hud.update({ ...base, weather, weatherFailed: true });
+    hud.update({ ...base, weather, weatherFailed: true });
+    hud.update({ ...base, weather, weatherFailed: true });
+    expect(writes).toEqual([I18N.ko.weatherError]);
+
+    // Transition back to live announces recovery once
+    hud.update({ ...base, weather, weatherFailed: false });
+    hud.update({ ...base, weather, weatherFailed: false });
+    expect(writes).toEqual([I18N.ko.weatherError, I18N.ko.weatherRecovered('09:05')]);
+
+    // English initial error announces in English once
+    hud.update({ ...base, lang: 'en', weather: null, weatherFailed: true });
+    hud.update({ ...base, lang: 'en', weather: null, weatherFailed: true });
+    expect(writes).toEqual([
+      I18N.ko.weatherError,
+      I18N.ko.weatherRecovered('09:05'),
+      I18N.en.weatherError,
+    ]);
+  });
+
+  it('syncs #hud-weather-grid aria-label, document lang, and document title across language changes', () => {
+    const { elements, fakeDocument } = installFakeDocument();
+    const hud = new HudController();
+    const base = makeInput();
+
+    hud.update({ ...base, lang: 'ko' });
+    expect(fakeDocument.documentElement.lang).toBe('ko');
+    expect(fakeDocument.title).toBe(I18N.ko.docTitle);
+    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(I18N.ko.weatherGridLabel);
+
+    hud.update({ ...base, lang: 'en' });
+    expect(fakeDocument.documentElement.lang).toBe('en');
+    expect(fakeDocument.title).toBe(I18N.en.docTitle);
+    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(I18N.en.weatherGridLabel);
   });
 });

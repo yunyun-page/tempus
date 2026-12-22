@@ -59,12 +59,32 @@ const WORLD_MAP_SVG = `
 </svg>
 `;
 
+interface CityControlRefs {
+  city: CityPreset;
+  pinBtn: HTMLButtonElement;
+  pinName: HTMLElement;
+  pinTime: HTMLElement;
+  pillBtn: HTMLButtonElement;
+  pillName: HTMLElement;
+  pillTime: HTMLElement;
+}
+
 export class GlobeModal {
   private container: HTMLElement;
   private callbacks: GlobeModalCallbacks;
   private isOpen = false;
+  private isRendered = false;
   private lang: Lang = 'ko';
   private selectedId = 'current';
+  private hoveredCityId: string | null = null;
+  private focusedCityId: string | null = null;
+  private titleEl: HTMLElement | null = null;
+  private subtitleEl: HTMLElement | null = null;
+  private myLocationLabelEl: HTMLElement | null = null;
+  private closeLabelEl: HTMLElement | null = null;
+  private closeBtnEl: HTMLElement | null = null;
+  private pillBarEl: HTMLElement | null = null;
+  private cityRefs: CityControlRefs[] = [];
 
   constructor(container: HTMLElement, callbacks: GlobeModalCallbacks) {
     this.container = container;
@@ -111,11 +131,14 @@ export class GlobeModal {
     this.lang = lang;
     this.selectedId = selectedId;
     this.isOpen = true;
-    this.render();
+    this.ensureRendered();
+    this.syncContent();
     this.container.classList.remove('hidden');
     if (!wasOpen) {
       document.addEventListener('keydown', this.onKeyDown);
     }
+    const appHud = document.getElementById('app-hud');
+    if (appHud) appHud.setAttribute('inert', '');
     const stage = document.getElementById('main-stage-content');
     if (stage) stage.dataset.blurred = 'true';
     const trigger = document.getElementById('globe-trigger-btn');
@@ -128,8 +151,13 @@ export class GlobeModal {
     this.isOpen = false;
     document.removeEventListener('keydown', this.onKeyDown);
     this.container.classList.add('hidden');
+    this.hoveredCityId = null;
+    this.focusedCityId = null;
+    this.syncHighlights();
     const stage = document.getElementById('main-stage-content');
     if (stage) stage.dataset.blurred = 'false';
+    const appHud = document.getElementById('app-hud');
+    if (appHud) appHud.removeAttribute('inert');
     const trigger = document.getElementById('globe-trigger-btn');
     if (trigger) {
       trigger.setAttribute('aria-expanded', 'false');
@@ -142,19 +170,24 @@ export class GlobeModal {
     this.lang = lang;
     this.selectedId = selectedId;
     if (this.isOpen) {
-      const hadFocusInside = this.container.contains(document.activeElement);
-      this.render();
-      if (hadFocusInside) {
-        this.container
-          .querySelector<HTMLElement>('#globe-close-btn')
-          ?.focus({ preventScroll: true });
-      }
+      this.ensureRendered();
+      this.syncContent();
     }
   }
 
-  private render(): void {
+  private syncHighlights(): void {
+    for (const ref of this.cityRefs) {
+      const highlighted =
+        ref.city.id === this.hoveredCityId || ref.city.id === this.focusedCityId ? 'true' : 'false';
+      ref.pinBtn.dataset.highlighted = highlighted;
+      ref.pillBtn.dataset.highlighted = highlighted;
+    }
+  }
+
+  private ensureRendered(): void {
+    if (this.isRendered) return;
+
     const pack = I18N[this.lang];
-    const now = new Date();
 
     const labelPosMap: Record<string, 'top' | 'bottom' | 'left' | 'right'> = {
       london: 'left',
@@ -168,9 +201,6 @@ export class GlobeModal {
     const pinsHtml = WORLD_CITIES.map((city) => {
       const xPct = ((city.lon + 180) / 360) * 100;
       const yPct = ((90 - city.lat) / 180) * 100;
-      const local = getLocalTimeParts(now, city.timeZone);
-      const isSelected = this.selectedId === city.id;
-      const label = city.name[this.lang];
       const labelPos = labelPosMap[city.id] ?? 'top';
 
       return `
@@ -179,29 +209,45 @@ export class GlobeModal {
           class="city-pin-btn"
           data-city-id="${city.id}"
           data-label-pos="${labelPos}"
-          data-selected="${isSelected ? 'true' : 'false'}"
+          data-selected="false"
+          data-highlighted="false"
+          aria-pressed="false"
           style="left: ${xPct.toFixed(2)}%; top: ${yPct.toFixed(2)}%;"
-          aria-label="${label} (${local.formattedHM})"
         >
           <span class="city-pin-ring" aria-hidden="true"></span>
           <span class="city-pin-core" aria-hidden="true"></span>
           <span class="city-pin-label">
-            ${label} <span class="font-mono opacity-75 ml-0.5">${local.formattedHM}</span>
+            <span class="city-pin-name"></span> <span class="city-pin-time font-mono opacity-75 ml-0.5"></span>
           </span>
+        </button>
+      `;
+    }).join('');
+
+    const pillsHtml = WORLD_CITIES.map((city) => {
+      return `
+        <button
+          type="button"
+          class="city-pill-btn"
+          data-city-id="${city.id}"
+          data-selected="false"
+          data-highlighted="false"
+          aria-pressed="false"
+        >
+          <span class="city-pill-left">
+            <span class="city-pill-dot" aria-hidden="true"></span>
+            <span class="city-pill-name"></span>
+          </span>
+          <span class="city-pill-time font-mono"></span>
         </button>
       `;
     }).join('');
 
     this.container.innerHTML = `
       <div class="globe-card w-full max-w-4xl p-5 sm:p-7 flex flex-col gap-4">
-        <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex flex-wrap items-start justify-between gap-3 shrink-0">
           <div>
-            <h2 id="globe-modal-title" class="text-base sm:text-lg font-semibold tracking-tight text-slate-50">
-              ${pack.globeTitle}
-            </h2>
-            <p class="mt-0.5 text-xs sm:text-[13px] text-slate-300/80">
-              ${pack.globeSubtitle}
-            </p>
+            <h2 id="globe-modal-title" class="text-base sm:text-lg font-semibold tracking-tight text-slate-50"></h2>
+            <p id="globe-modal-subtitle" class="mt-0.5 text-xs sm:text-[13px] text-slate-300/80"></p>
           </div>
 
           <div class="flex items-center gap-2">
@@ -210,28 +256,40 @@ export class GlobeModal {
               id="globe-my-location-btn"
               class="obs-trigger-btn inline-flex flex-col items-center justify-center gap-1 px-1 py-1 text-xs font-medium cursor-pointer"
             >
-              <span>${pack.globeMyLocation}</span>
+              <span id="globe-my-location-label"></span>
               <span class="obs-trigger-indicator" aria-hidden="true"></span>
             </button>
             <button
               type="button"
               id="globe-close-btn"
               class="obs-trigger-btn inline-flex flex-col items-center justify-center gap-1 px-1 py-1 text-xs font-mono cursor-pointer"
+              aria-label="${pack.globeCloseLabel}"
             >
-              <span>${pack.globeClose}</span>
+              <span id="globe-close-label"></span>
               <span class="obs-trigger-indicator" aria-hidden="true"></span>
             </button>
           </div>
         </div>
 
-        <div class="relative w-full aspect-[2/1] overflow-hidden bg-slate-950/60">
+        <div class="relative w-full aspect-[2/1] shrink-0 overflow-hidden bg-slate-950/60">
           ${WORLD_MAP_SVG}
           <div class="absolute inset-0">
             ${pinsHtml}
           </div>
         </div>
+
+        <div id="globe-city-pills" class="city-pill-bar shrink-0" role="group">
+          ${pillsHtml}
+        </div>
       </div>
     `;
+
+    this.titleEl = this.container.querySelector<HTMLElement>('#globe-modal-title');
+    this.subtitleEl = this.container.querySelector<HTMLElement>('#globe-modal-subtitle');
+    this.myLocationLabelEl = this.container.querySelector<HTMLElement>('#globe-my-location-label');
+    this.closeLabelEl = this.container.querySelector<HTMLElement>('#globe-close-label');
+    this.closeBtnEl = this.container.querySelector<HTMLElement>('#globe-close-btn');
+    this.pillBarEl = this.container.querySelector<HTMLElement>('#globe-city-pills');
 
     this.container.querySelector('#globe-close-btn')?.addEventListener('click', () => {
       this.close();
@@ -242,15 +300,95 @@ export class GlobeModal {
       this.close();
     });
 
-    this.container.querySelectorAll<HTMLButtonElement>('[data-city-id]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.cityId;
-        const city = WORLD_CITIES.find((c) => c.id === id);
-        if (city) {
+    this.cityRefs = [];
+    for (const city of WORLD_CITIES) {
+      const pinBtn = this.container.querySelector<HTMLButtonElement>(
+        `.city-pin-btn[data-city-id="${city.id}"]`,
+      );
+      const pillBtn = this.container.querySelector<HTMLButtonElement>(
+        `.city-pill-btn[data-city-id="${city.id}"]`,
+      );
+      if (!pinBtn || !pillBtn) continue;
+
+      const pinName = pinBtn.querySelector<HTMLElement>('.city-pin-name');
+      const pinTime = pinBtn.querySelector<HTMLElement>('.city-pin-time');
+      const pillName = pillBtn.querySelector<HTMLElement>('.city-pill-name');
+      const pillTime = pillBtn.querySelector<HTMLElement>('.city-pill-time');
+      if (!pinName || !pinTime || !pillName || !pillTime) continue;
+
+      this.cityRefs.push({
+        city,
+        pinBtn,
+        pinName,
+        pinTime,
+        pillBtn,
+        pillName,
+        pillTime,
+      });
+
+      const bindCityButton = (btn: HTMLButtonElement) => {
+        btn.addEventListener('click', () => {
           this.callbacks.onSelectCity(city);
           this.close();
-        }
-      });
-    });
+        });
+        btn.addEventListener('mouseenter', () => {
+          this.hoveredCityId = city.id;
+          this.syncHighlights();
+        });
+        btn.addEventListener('mouseleave', () => {
+          if (this.hoveredCityId === city.id) {
+            this.hoveredCityId = null;
+            this.syncHighlights();
+          }
+        });
+        btn.addEventListener('focus', () => {
+          this.focusedCityId = city.id;
+          this.syncHighlights();
+        });
+        btn.addEventListener('blur', () => {
+          if (this.focusedCityId === city.id) {
+            this.focusedCityId = null;
+            this.syncHighlights();
+          }
+        });
+      };
+
+      bindCityButton(pinBtn);
+      bindCityButton(pillBtn);
+    }
+
+    this.isRendered = true;
+  }
+
+  private syncContent(): void {
+    const pack = I18N[this.lang];
+    const now = new Date();
+
+    if (this.titleEl) this.titleEl.textContent = pack.globeTitle;
+    if (this.subtitleEl) this.subtitleEl.textContent = pack.globeSubtitle;
+    if (this.myLocationLabelEl) this.myLocationLabelEl.textContent = pack.globeMyLocation;
+    if (this.closeLabelEl) this.closeLabelEl.textContent = pack.globeClose;
+    this.closeBtnEl?.setAttribute('aria-label', pack.globeCloseLabel);
+    if (this.pillBarEl) this.pillBarEl.setAttribute('aria-label', pack.globeCityListLabel);
+
+    for (const ref of this.cityRefs) {
+      const local = getLocalTimeParts(now, ref.city.timeZone);
+      const isSelected = this.selectedId === ref.city.id;
+      const selectedAttr = isSelected ? 'true' : 'false';
+      const label = ref.city.name[this.lang];
+      const ariaLabel = `${label} ${local.formattedHM}`;
+
+      ref.pinBtn.dataset.selected = selectedAttr;
+      ref.pinBtn.setAttribute('aria-pressed', selectedAttr);
+      ref.pinBtn.setAttribute('aria-label', ariaLabel);
+      ref.pinName.textContent = label;
+      ref.pinTime.textContent = local.formattedHM;
+
+      ref.pillBtn.dataset.selected = selectedAttr;
+      ref.pillBtn.setAttribute('aria-pressed', selectedAttr);
+      ref.pillBtn.setAttribute('aria-label', ariaLabel);
+      ref.pillName.textContent = label;
+      ref.pillTime.textContent = local.formattedHM;
+    }
   }
 }

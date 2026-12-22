@@ -287,7 +287,11 @@ const OVERCAST_SLATE: readonly RGB[] = [
 ];
 const OVERCAST_WEIGHTS = [0.92, 0.88, 0.8, 0.72] as const;
 
-function applyWeatherTint(stops: [RGB, RGB, RGB, RGB], mod?: WeatherAtmosphereMod): [RGB, RGB, RGB, RGB] {
+function applyWeatherTint(
+  stops: [RGB, RGB, RGB, RGB],
+  mod?: WeatherAtmosphereMod,
+  overcast?: number,
+): [RGB, RGB, RGB, RGB] {
   if (!mod || mod.condition === 'clear') {
     if (!mod || mod.cloudCover < 15) return stops;
   }
@@ -343,7 +347,7 @@ function applyWeatherTint(stops: [RGB, RGB, RGB, RGB], mod?: WeatherAtmosphereMo
     }
   }
 
-  const oc = overcastFor(mod.condition, mod.intensity, mod.cloudCover);
+  const oc = overcast ?? overcastFor(mod.condition, mod.intensity, mod.cloudCover);
   const tinted = stops.map((rgb) => {
     const gray = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
     let r = lerp(rgb[0], gray, desaturate);
@@ -432,7 +436,10 @@ export function interpolateSky(
     lerpRgb(prev.stops[3], next.stops[3], t),
   ];
 
-  const stops = applyWeatherTint(baseStops, weatherMod);
+  const ocTone = weatherMod
+    ? overcastFor(weatherMod.condition, weatherMod.intensity, weatherMod.cloudCover)
+    : 0;
+  const stops = applyWeatherTint(baseStops, weatherMod, ocTone);
   const hexStops: [string, string, string, string] = [
     rgbToHex(stops[0]),
     rgbToHex(stops[1]),
@@ -458,9 +465,6 @@ export function interpolateSky(
     relativeLuminance(stops[3]) * 0.2;
   // Overcast ramps sit in the mid-luminance band; bias toward dark ink so
   // text over the pale horizon slate stays readable.
-  const ocTone = weatherMod
-    ? overcastFor(weatherMod.condition, weatherMod.intensity, weatherMod.cloudCover)
-    : 0;
   const tone: 'light' | 'dark' = avgLum > 0.34 - ocTone * 0.12 ? 'light' : 'dark';
 
   const lightRgb: RGB = isDay
