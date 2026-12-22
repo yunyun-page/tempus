@@ -31,6 +31,7 @@ class FakeControl {
 
 class FakePanelContainer {
   private _innerHTML = '';
+  attrs: Record<string, string> = {};
   renderCount = 0;
   classList = {
     hidden: true,
@@ -41,6 +42,13 @@ class FakePanelContainer {
     },
   };
   private controls = new Map<string, FakeControl>();
+
+  setAttribute(name: string, value: string): void {
+    this.attrs[name] = value;
+  }
+  getAttribute(name: string): string | null {
+    return this.attrs[name] ?? null;
+  }
 
   get innerHTML(): string {
     return this._innerHTML;
