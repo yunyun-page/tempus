@@ -150,10 +150,15 @@ export function formatPlaceName(
   return c || l || s || null;
 }
 
-async function reverseGeocode(
+export interface ReverseGeocodeResult {
+  name: { ko: string; en: string };
+  country: { ko: string; en: string };
+}
+
+export async function reverseGeocode(
   lat: number,
   lon: number,
-): Promise<{ name: { ko: string; en: string }; country: { ko: string; en: string } } | null> {
+): Promise<ReverseGeocodeResult | null> {
   if (
     !Number.isFinite(lat) ||
     lat < -90 ||
@@ -248,14 +253,13 @@ export async function requestPreciseGeolocation(): Promise<LocationInfo | null> 
 
   const lat = pos.coords.latitude;
   const lon = pos.coords.longitude;
-  const geo = await reverseGeocode(lat, lon);
 
   return {
     id: 'current',
     isCurrentLocation: true,
     source: 'gps',
-    name: geo?.name ?? { ko: '현재 위치', en: 'Current Location' },
-    country: geo?.country ?? { ko: '', en: '' },
+    name: { ko: '현재 위치', en: 'Current Location' },
+    country: { ko: '', en: '' },
     lat,
     lon,
     timeZone: browserTz,
@@ -273,16 +277,15 @@ export async function detectIpOrDefaultLocation(): Promise<LocationInfo> {
       const lat = Number(data.latitude);
       const lon = Number(data.longitude);
       if (Number.isFinite(lat) && Number.isFinite(lon)) {
-        const geo = await reverseGeocode(lat, lon);
         return {
           id: 'current',
           isCurrentLocation: true,
           source: 'ip',
-          name: geo?.name ?? {
+          name: {
             ko: data.city || '현재 위치',
             en: data.city || 'Current Location',
           },
-          country: geo?.country ?? {
+          country: {
             ko: data.country || '',
             en: data.country || '',
           },

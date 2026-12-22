@@ -4,6 +4,9 @@ export type Lang = 'ko' | 'en';
 
 export interface I18nPack {
   docTitle: string;
+  hubLinkLabel: string;
+  languageGroupLabel: string;
+  weatherGridLabel: string;
   loadingWeather: string;
   weatherError: string;
   sunriseLabel: string;
@@ -25,6 +28,10 @@ export interface I18nPack {
   globeSubtitle: string;
   globeMyLocation: string;
   globeClose: string;
+  globeCityListLabel: string;
+  globeCloseLabel: string;
+  weatherRecovered: (timeStr: string) => string;
+  swatchCopiedAnnouncement: (hex: string) => string;
   zenToggleLabel: string;
   fullscreenToggleLabel: string;
   shareLabel: string;
@@ -52,6 +59,10 @@ export interface I18nPack {
   timeSectionLabel: string;
   cloudSectionLabel: string;
   tempSectionLabel: string;
+  conditionSectionLabel: string;
+  intensitySectionLabel: string;
+  windSectionLabel: string;
+  specialSectionLabel: string;
   timePresetDawn: string;
   timePresetSunrise: string;
   timePresetNoon: string;
@@ -60,6 +71,7 @@ export interface I18nPack {
   shareCopiedLabel: string;
   shareText: (phaseName: string, conditionLabel: string) => string;
   manualHideHintLabel: string;
+  manualRestoreLabel: string;
   appUpdatedToastLabel: string;
   copiedLabel: string;
   engineLoadingLabel: string;
@@ -70,6 +82,9 @@ export interface I18nPack {
 export const I18N: Record<Lang, I18nPack> = {
   ko: {
     docTitle: 'Tempus · 실시간 하늘과 날씨',
+    hubLinkLabel: '윤윤 서비스 허브로 이동',
+    languageGroupLabel: '언어 선택',
+    weatherGridLabel: '현재 날씨',
     loadingWeather: '실시간 날씨 동기화 중...',
     weatherError: '실시간 날씨를 불러오지 못했습니다. 잠시 후 다시 시도합니다.',
     sunriseLabel: '일출',
@@ -91,6 +106,10 @@ export const I18N: Record<Lang, I18nPack> = {
     globeSubtitle: '도시 핀을 선택하면 해당 위치의 실시간 시각·하늘·날씨로 전환됩니다.',
     globeMyLocation: '현재 위치로',
     globeClose: 'ESC',
+    globeCityListLabel: '세계 주요 도시 목록',
+    globeCloseLabel: '세계 도시 선택 닫기 ESC',
+    weatherRecovered: (t) => `실시간 날씨 동기화가 복구되었습니다 (${t})`,
+    swatchCopiedAnnouncement: (hex) => `${hex} 복사됨`,
     zenToggleLabel: 'UI 숨기기',
     fullscreenToggleLabel: '전체화면',
     shareLabel: '공유하기',
@@ -118,6 +137,10 @@ export const I18N: Record<Lang, I18nPack> = {
     timeSectionLabel: '시간대 시뮬레이션',
     cloudSectionLabel: '운량 / 흐림도',
     tempSectionLabel: '기온',
+    conditionSectionLabel: '날씨 상태',
+    intensitySectionLabel: '강도',
+    windSectionLabel: '바람 세기',
+    specialSectionLabel: '특수 기상 효과',
     timePresetDawn: '새벽',
     timePresetSunrise: '일출',
     timePresetNoon: '정오',
@@ -126,7 +149,8 @@ export const I18N: Record<Lang, I18nPack> = {
     shareCopiedLabel: '링크 복사됨',
     shareText: (phaseName, conditionLabel) =>
       `${phaseName} 하늘 · ${conditionLabel} 날씨 — 실시간 월페이퍼 TEMPUS`,
-    manualHideHintLabel: '화면 더블클릭으로 UI 표시',
+    manualHideHintLabel: '화면 더블클릭 또는 Esc 키로 UI 표시',
+    manualRestoreLabel: 'UI 표시',
     appUpdatedToastLabel: '새 기상 전선이 도착해 하늘을 새로 단장했습니다',
     copiedLabel: '복사됨',
     engineLoadingLabel: '동기화 중',
@@ -146,6 +170,9 @@ export const I18N: Record<Lang, I18nPack> = {
   },
   en: {
     docTitle: 'Tempus · Real-Time Sky & Weather',
+    hubLinkLabel: 'Go to Yunyun Service Hub',
+    languageGroupLabel: 'Language',
+    weatherGridLabel: 'Current weather',
     loadingWeather: 'Syncing live weather...',
     weatherError: 'Could not load live weather. Please try again shortly.',
     sunriseLabel: 'Sunrise',
@@ -167,6 +194,10 @@ export const I18N: Record<Lang, I18nPack> = {
     globeSubtitle: 'Select a city pin to switch to its real-time local sky and weather.',
     globeMyLocation: 'My Location',
     globeClose: 'ESC',
+    globeCityListLabel: 'World cities list',
+    globeCloseLabel: 'Close world cities modal ESC',
+    weatherRecovered: (t) => `Live weather sync restored (${t})`,
+    swatchCopiedAnnouncement: (hex) => `${hex} copied`,
     zenToggleLabel: 'Hide UI',
     fullscreenToggleLabel: 'Fullscreen',
     shareLabel: 'Share',
@@ -194,6 +225,10 @@ export const I18N: Record<Lang, I18nPack> = {
     timeSectionLabel: 'Time of day',
     cloudSectionLabel: 'Cloud cover / overcast',
     tempSectionLabel: 'Temperature',
+    conditionSectionLabel: 'Weather condition',
+    intensitySectionLabel: 'Intensity',
+    windSectionLabel: 'Wind presets',
+    specialSectionLabel: 'Special phenomena',
     timePresetDawn: 'Dawn',
     timePresetSunrise: 'Sunrise',
     timePresetNoon: 'Noon',
@@ -202,7 +237,8 @@ export const I18N: Record<Lang, I18nPack> = {
     shareCopiedLabel: 'Link copied',
     shareText: (phaseName, conditionLabel) =>
       `${phaseName} sky · ${conditionLabel} — realtime wallpaper by TEMPUS`,
-    manualHideHintLabel: 'Double-click to show UI',
+    manualHideHintLabel: 'Double-click or press Esc to show UI',
+    manualRestoreLabel: 'Show UI',
     appUpdatedToastLabel: 'A fresh weather front arrived — sky updated',
     copiedLabel: 'Copied',
     engineLoadingLabel: 'Syncing',

@@ -31,6 +31,14 @@ body[data-sky-tone='dark'] {
   --ink-secondary: rgba(220, 232, 248, 0.84);
   --ink-muted: rgba(196, 212, 234, 0.72);
   --accent-glow: #7dd3fc;
+  --control-ink-active: #f8fafc;
+  --control-ink-auto: rgba(248, 250, 252, 0.82);
+  --control-ink-off: rgba(196, 212, 234, 0.65);
+  --control-active-bg: rgba(255, 255, 255, 0.12);
+  --control-hover-bg: rgba(255, 255, 255, 0.08);
+  --control-focus-ring: #7dd3fc;
+  --control-badge-bg: rgba(248, 250, 252, 0.92);
+  --control-badge-ink: #0f172a;
   color: var(--ink-primary);
 }
 
@@ -39,7 +47,27 @@ body[data-sky-tone='light'] {
   --ink-secondary: rgba(30, 41, 59, 0.8);
   --ink-muted: rgba(51, 65, 85, 0.72);
   --accent-glow: #0284c7;
+  --control-ink-active: rgba(15, 23, 42, 0.94);
+  --control-ink-auto: rgba(15, 23, 42, 0.8);
+  --control-ink-off: rgba(30, 41, 59, 0.68);
+  --control-active-bg: rgba(15, 23, 42, 0.12);
+  --control-hover-bg: rgba(15, 23, 42, 0.08);
+  --control-focus-ring: #0369a1;
+  --control-badge-bg: rgba(15, 23, 42, 0.88);
+  --control-badge-ink: #f8fafc;
   color: var(--ink-primary);
+}
+
+/* Keep light ink on footer toggles when daytime low-light dims the sky canvas */
+html[data-low-light='true'] body[data-sky-tone='light'] {
+  --control-ink-active: #f8fafc;
+  --control-ink-auto: rgba(248, 250, 252, 0.88);
+  --control-ink-off: rgba(244, 248, 255, 0.82);
+  --control-active-bg: rgba(255, 255, 255, 0.12);
+  --control-hover-bg: rgba(255, 255, 255, 0.08);
+  --control-focus-ring: #bae6fd;
+  --control-badge-bg: rgba(248, 250, 252, 0.92);
+  --control-badge-ink: #0f172a;
 }
 
 .ui-ink {
@@ -90,6 +118,7 @@ body[data-sky-tone='light'] .hud-divider {
   display: flex;
   flex-wrap: wrap;
   gap: 12px 34px;
+  margin: 0;
 }
 
 .weather-mini-cell {
@@ -100,6 +129,7 @@ body[data-sky-tone='light'] .hud-divider {
 }
 
 .weather-mini-label {
+  margin: 0;
   font-size: 11.5px;
   font-weight: 500;
   letter-spacing: 0.06em;
@@ -112,6 +142,7 @@ body[data-sky-tone='light'] .weather-mini-label {
 }
 
 .weather-mini-value {
+  margin: 0;
   font-size: 15.5px;
   font-weight: 500;
   line-height: 1.25;
@@ -128,6 +159,14 @@ body[data-sky-tone='light'] .weather-mini-value {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px 20px;
+  }
+}
+
+/* Short viewports (e.g., 320x256 at 400% zoom): un-fix the sticky header
+   so it does not obscure scrolled HUD content (WCAG 2.2 Technique C34). */
+@media (max-height: 420px) {
+  #app-header {
+    position: relative;
   }
 }
 
@@ -285,6 +324,11 @@ body[data-sky-tone='light'] .test-badge {
   transition: color 0.18s ease, transform 0.14s ease;
 }
 
+.obs-trigger-btn:focus-visible {
+  outline: 2px solid var(--accent-glow);
+  outline-offset: 2px;
+}
+
 .obs-trigger-btn:hover,
 .obs-trigger-btn:focus-visible,
 .obs-trigger-btn[data-active='true'],
@@ -379,14 +423,25 @@ body[data-sky-tone='light'] .test-badge {
     color 0.18s ease;
 }
 
+.chrome-icon-btn:focus-visible {
+  outline: 2px solid var(--accent-glow);
+  outline-offset: 2px;
+}
+
 .chrome-icon-btn:hover,
 .chrome-icon-btn:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--control-hover-bg);
   color: var(--ink-primary);
 }
 
+.chrome-icon-btn:focus-visible,
+#app-footer .obs-trigger-btn:focus-visible {
+  outline: 2px solid var(--control-focus-ring);
+  outline-offset: 2px;
+}
+
 .chrome-icon-btn[data-active='true'] {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--control-hover-bg);
   color: var(--accent-glow);
 }
 
@@ -432,8 +487,8 @@ body[data-sky-tone='light'] .control-divider {
   bottom: 0;
   padding: 1px 3px;
   border-radius: 4px;
-  background: rgba(248, 250, 252, 0.9);
-  color: #0f172a;
+  background: var(--control-badge-bg);
+  color: var(--control-badge-ink);
   font-size: 9px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -441,15 +496,15 @@ body[data-sky-tone='light'] .control-divider {
   pointer-events: none;
 }
 
-/* Auto-hide toggle: bright on a soft fill + 5s badge when on, faded when off */
+/* Auto-hide toggle: adaptive ink + soft fill + 5s badge when on, muted ink when off */
 #autohide-toggle-btn {
-  color: var(--ink-muted);
+  color: var(--control-ink-off);
   background: transparent;
 }
 
 #autohide-toggle-btn[data-active='true'] {
-  color: #f8fafc;
-  background: rgba(255, 255, 255, 0.12);
+  color: var(--control-ink-active);
+  background: var(--control-active-bg);
 }
 
 #autohide-toggle-btn[data-active='true'] .autohide-badge {
@@ -457,27 +512,52 @@ body[data-sky-tone='light'] .control-divider {
 }
 
 #autohide-toggle-btn[data-active='false'] {
-  opacity: 0.45;
+  color: var(--control-ink-off);
+  background: transparent;
 }
 
-/* Low-light mode: tri-state button (auto badge / on dot+fill / off faded) */
+/* Low-light mode: tri-state button (auto badge / on dot+fill / off muted ink) */
 #lowlight-toggle-btn {
-  color: var(--ink-muted);
+  color: var(--control-ink-off);
   background: transparent;
 }
 
 #lowlight-toggle-btn[data-mode='auto'] {
-  color: rgba(248, 250, 252, 0.75);
+  color: var(--control-ink-auto);
 }
 
 #lowlight-toggle-btn[data-mode='on'],
 html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
-  color: #f8fafc;
-  background: rgba(255, 255, 255, 0.12);
+  color: var(--control-ink-active);
+  background: var(--control-active-bg);
 }
 
 #lowlight-toggle-btn[data-mode='off'] {
-  opacity: 0.45;
+  color: var(--control-ink-off);
+  background: transparent;
+}
+
+#autohide-toggle-btn:hover,
+#autohide-toggle-btn:focus-visible,
+#lowlight-toggle-btn:hover,
+#lowlight-toggle-btn:focus-visible,
+#motion-toggle-btn:hover,
+#motion-toggle-btn:focus-visible {
+  color: var(--control-ink-active);
+  background: var(--control-hover-bg);
+}
+
+#autohide-toggle-btn[data-active='true']:hover,
+#autohide-toggle-btn[data-active='true']:focus-visible,
+#lowlight-toggle-btn[data-mode='on']:hover,
+#lowlight-toggle-btn[data-mode='on']:focus-visible,
+html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto']:hover,
+html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto']:focus-visible,
+#motion-toggle-btn[data-mode='reduced']:hover,
+#motion-toggle-btn[data-mode='reduced']:focus-visible,
+html[data-reduced-motion='true'] #motion-toggle-btn[data-mode='auto']:hover,
+html[data-reduced-motion='true'] #motion-toggle-btn[data-mode='auto']:focus-visible {
+  background: var(--control-active-bg);
 }
 
 .lowlight-auto-badge {
@@ -487,8 +567,8 @@ html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
   bottom: 0;
   padding: 1px 3px;
   border-radius: 4px;
-  background: rgba(248, 250, 252, 0.9);
-  color: #0f172a;
+  background: var(--control-badge-bg);
+  color: var(--control-badge-ink);
   font-size: 9px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -505,26 +585,28 @@ html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
   position: absolute;
   right: 1px;
   bottom: 1px;
+  background: var(--control-focus-ring);
 }
 
-/* Motion mode: tri-state button (auto badge / reduced dot+fill / full faded) */
+/* Motion mode: tri-state button (auto badge / reduced dot+fill / full muted ink) */
 #motion-toggle-btn {
-  color: var(--ink-muted);
+  color: var(--control-ink-off);
   background: transparent;
 }
 
 #motion-toggle-btn[data-mode='auto'] {
-  color: rgba(248, 250, 252, 0.75);
+  color: var(--control-ink-auto);
 }
 
 #motion-toggle-btn[data-mode='reduced'],
 html[data-reduced-motion='true'] #motion-toggle-btn[data-mode='auto'] {
-  color: #f8fafc;
-  background: rgba(255, 255, 255, 0.12);
+  color: var(--control-ink-active);
+  background: var(--control-active-bg);
 }
 
 #motion-toggle-btn[data-mode='full'] {
-  opacity: 0.45;
+  color: var(--control-ink-off);
+  background: transparent;
 }
 
 .motion-auto-badge {
@@ -534,8 +616,8 @@ html[data-reduced-motion='true'] #motion-toggle-btn[data-mode='auto'] {
   bottom: 0;
   padding: 1px 3px;
   border-radius: 4px;
-  background: rgba(248, 250, 252, 0.9);
-  color: #0f172a;
+  background: var(--control-badge-bg);
+  color: var(--control-badge-ink);
   font-size: 9px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -552,11 +634,12 @@ html[data-reduced-motion='true'] #motion-toggle-btn[data-mode='auto'] {
   position: absolute;
   right: 1px;
   bottom: 1px;
+  background: var(--control-focus-ring);
 }
 
 /* Weather test trigger: dot + active label while a test override runs */
 #weather-test-toggle[data-active='true'] {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--control-active-bg);
   border-radius: 6px;
 }
 
@@ -566,7 +649,7 @@ html[data-reduced-motion='true'] #motion-toggle-btn[data-mode='auto'] {
 
 /* Fullscreen active gets the same soft fill as other on-states */
 #fullscreen-toggle-btn[data-active='true'] {
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--control-active-bg);
 }
 
 /* Dim layer over the sky only (below the HUD), stronger by day. */
@@ -644,10 +727,16 @@ html[data-low-light='true'] body[data-idle-hidden='true'] #app-brand {
 /* Manual / idle hide (wallpaper mode): controls and footer fade away
    completely, while the top-left brand block stays behind as a faint
    watermark. Idle hiding also removes the cursor; manual keeps it. */
-#app-brand,
+#app-brand {
+  transition: opacity 0.5s ease;
+}
+
 #app-header-controls,
 #app-footer {
-  transition: opacity 0.5s ease;
+  visibility: visible;
+  transition:
+    opacity 0.5s ease,
+    visibility 0s linear 0s;
 }
 
 body[data-manual-hidden='true'] #app-header-controls,
@@ -655,7 +744,11 @@ body[data-manual-hidden='true'] #app-footer,
 body[data-idle-hidden='true'] #app-header-controls,
 body[data-idle-hidden='true'] #app-footer {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  transition:
+    opacity 0.5s ease,
+    visibility 0s linear 0.5s;
 }
 
 body[data-manual-hidden='true'] #app-brand,
@@ -664,9 +757,50 @@ body[data-idle-hidden='true'] #app-brand {
   pointer-events: none;
 }
 
+body[data-idle-hidden='true'] #app-brand:focus-within,
+html[data-low-light='true'] body[data-idle-hidden='true'] #app-brand:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 body[data-idle-hidden='true'],
 body[data-idle-hidden='true'] * {
   cursor: none !important;
+}
+
+/* Keyboard-focusable restore button: active only during manual hide mode,
+   stays visually hidden until keyboard focus arrives. */
+#manual-restore-btn {
+  position: fixed;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  z-index: 45;
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 8px;
+  background: rgba(15, 20, 32, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 24px rgba(4, 10, 24, 0.35);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+#manual-restore-btn[hidden] {
+  display: none;
+}
+
+#manual-restore-btn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  outline: 2px solid var(--accent-glow);
+  outline-offset: 2px;
 }
 
 /* Brief hint shown for 2s right after entering manual hide */
@@ -755,6 +889,11 @@ body[data-sky-tone='light'] #app-update-toast {
   transition: background-color 0.16s ease, color 0.16s ease;
 }
 
+.swatch-chip:focus-visible {
+  outline: 2px solid var(--accent-glow);
+  outline-offset: 2px;
+}
+
 .swatch-chip:hover,
 .swatch-chip:focus-visible {
   background: rgba(255, 255, 255, 0.08);
@@ -783,7 +922,7 @@ body[data-sky-tone='light'] #app-update-toast {
   /* Show a thin scrollbar when the viewport is short enough to scroll. */
   scrollbar-width: thin;
   scrollbar-color: rgba(248, 250, 252, 0.24) transparent;
-  background: rgba(15, 20, 32, 0.72);
+  background: rgba(15, 20, 32, 0.8);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -795,6 +934,22 @@ body[data-sky-tone='light'] #app-update-toast {
    viewports (content height stays under the panel's max-height). */
 .weather-test-panel {
   padding: 12px 14px;
+}
+
+:where(.weather-test-panel fieldset) {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+:where(.weather-test-panel legend) {
+  padding: 0;
+}
+
+.weather-test-panel fieldset.test-section {
+  margin-top: 16px;
+  padding-top: 0;
 }
 
 .weather-test-panel .mt-3 {
@@ -826,7 +981,7 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 .test-section-label {
-  color: rgba(248, 250, 252, 0.55);
+  color: rgba(248, 250, 252, 0.76);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -901,8 +1056,8 @@ body[data-sky-tone='light'] #app-update-toast {
     color 0.16s ease;
 }
 
-.test-chip-btn:hover,
-.test-chip-btn:focus-visible {
+.test-chip-btn:not(:disabled):hover,
+.test-chip-btn:not(:disabled):focus-visible {
   background: rgba(255, 255, 255, 0.06);
   color: #f8fafc;
 }
@@ -913,14 +1068,14 @@ body[data-sky-tone='light'] #app-update-toast {
   font-weight: 600;
 }
 
-.test-intensity-row {
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+/* Intensity is meaningless under clear skies */
+.test-chip-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
 }
 
-/* Intensity is meaningless under clear skies */
-.test-intensity-row[data-disabled='true'] {
-  opacity: 0.3;
-  pointer-events: none;
+.test-intensity-row {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 /* Lightning action: full-width bare text, warm amber on hover */
@@ -960,6 +1115,11 @@ body[data-sky-tone='light'] #app-update-toast {
   border-radius: 0;
   color: rgba(244, 248, 255, 0.96);
   box-shadow: none;
+  max-height: 100%;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Bezel-less triggers on the always-dark globe card keep slate tones
@@ -990,8 +1150,14 @@ body[data-sky-tone='light'] #app-update-toast {
 
 .city-pin-btn:hover,
 .city-pin-btn:focus-visible,
+.city-pin-btn[data-highlighted='true'],
 .city-pin-btn[data-selected='true'] {
   z-index: 25;
+}
+
+.city-pin-btn:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: 2px;
 }
 
 .city-pin-ring {
@@ -1021,6 +1187,8 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 .city-pin-btn:hover .city-pin-core,
+.city-pin-btn:focus-visible .city-pin-core,
+.city-pin-btn[data-highlighted='true'] .city-pin-core,
 .city-pin-btn[data-selected='true'] .city-pin-core {
   transform: scale(1.35);
 }
@@ -1074,9 +1242,127 @@ body[data-sky-tone='light'] #app-update-toast {
 
 .city-pin-btn:hover .city-pin-label,
 .city-pin-btn:focus-visible .city-pin-label,
+.city-pin-btn[data-highlighted='true'] .city-pin-label,
 .city-pin-btn[data-selected='true'] .city-pin-label {
   opacity: 1;
   color: #7dd3fc;
+}
+
+.city-pin-btn[data-selected='true'] .city-pin-label {
+  color: #fde68a;
+}
+
+/* Responsive accessible city pill bar below the world map */
+.city-pill-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .city-pill-bar {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 768px) {
+  .city-pill-bar {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.city-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 24px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 0;
+  background: rgba(148, 190, 232, 0.08);
+  color: rgba(226, 232, 240, 0.9);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.city-pill-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.city-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #7dd3fc;
+  opacity: 0.72;
+  flex-shrink: 0;
+  transition:
+    transform 0.16s ease,
+    background-color 0.16s ease,
+    opacity 0.16s ease;
+}
+
+.city-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.city-pill-time {
+  font-size: 11px;
+  color: rgba(148, 163, 184, 0.92);
+  flex-shrink: 0;
+}
+
+.city-pill-btn:hover,
+.city-pill-btn:focus-visible,
+.city-pill-btn[data-highlighted='true'] {
+  background: rgba(125, 211, 252, 0.16);
+  color: #ffffff;
+}
+
+.city-pill-btn:hover .city-pill-dot,
+.city-pill-btn:focus-visible .city-pill-dot,
+.city-pill-btn[data-highlighted='true'] .city-pill-dot {
+  opacity: 1;
+  transform: scale(1.25);
+}
+
+.city-pill-btn:hover .city-pill-time,
+.city-pill-btn:focus-visible .city-pill-time,
+.city-pill-btn[data-highlighted='true'] .city-pill-time {
+  color: #bae6fd;
+}
+
+.city-pill-btn[data-selected='true'] {
+  background: rgba(252, 211, 77, 0.16);
+  color: #fef3c7;
+}
+
+.city-pill-btn[data-selected='true'] .city-pill-dot {
+  background: #fcd34d;
+  opacity: 1;
+  box-shadow: 0 0 8px rgba(252, 211, 77, 0.75);
+}
+
+.city-pill-btn[data-selected='true'] .city-pill-time {
+  color: #fde68a;
+}
+
+.city-pill-btn:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: 2px;
 }
 
 @keyframes pin-sonar {
@@ -1113,6 +1399,8 @@ body[data-sky-tone='light'] #app-update-toast {
   html:not([data-reduced-motion='false']) .hero-readable,
   html:not([data-reduced-motion='false']) #app-header,
   html:not([data-reduced-motion='false']) .chrome-icon-btn,
+  html:not([data-reduced-motion='false']) .city-pill-btn,
+  html:not([data-reduced-motion='false']) .city-pill-dot,
   html:not([data-reduced-motion='false']) .share-copied-label,
   html:not([data-reduced-motion='false']) .swatch-chip,
   html:not([data-reduced-motion='false']) .test-live-btn,
@@ -1143,6 +1431,8 @@ html[data-reduced-motion='true'] #lowlight-dim,
 html[data-reduced-motion='true'] .hero-readable,
 html[data-reduced-motion='true'] #app-header,
 html[data-reduced-motion='true'] .chrome-icon-btn,
+html[data-reduced-motion='true'] .city-pill-btn,
+html[data-reduced-motion='true'] .city-pill-dot,
 html[data-reduced-motion='true'] .share-copied-label,
 html[data-reduced-motion='true'] .swatch-chip,
 html[data-reduced-motion='true'] .test-live-btn,

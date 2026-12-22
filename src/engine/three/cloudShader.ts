@@ -59,14 +59,16 @@ float cloudDensity(vec2 puv) {
 }
 
 void main() {
-  float alt = uSunAltitude;
-  float dayF = smoothstep(-1.0, 9.0, alt);
-  float nightF = 1.0 - smoothstep(-13.0, -3.0, alt);
-  float duskF = exp(-abs(alt - 0.5) * 0.14);
+  if (uOpacity < 0.003) discard;
 
   float aspect = uResolution.x / max(uResolution.y, 1.0);
   vec2 duv = mouseDisplace(vUv);
   vec3 rayDir = normalize(vWorldDirection + vec3((duv - vUv) * 1.6, 0.0));
+
+  float uvFade = mix(0.45, 1.0, smoothstep(0.0, 0.30, duv.y));
+  float horizonFade = smoothstep(-0.01, 0.12, rayDir.y);
+  float maxAlpha = uOpacity * uvFade * horizonFade;
+  if (maxAlpha < 0.003) discard;
 
   // Perspective projection onto the overhead cloud plane.
   float horizonOffset = 0.13;
@@ -78,6 +80,13 @@ void main() {
   // Overcast decks close up: lower the coverage threshold as uOvercast rises.
   thr -= uOvercast * 0.14;
   float cov = smoothstep(thr, thr + 0.30, dens);
+  float a = cov * maxAlpha;
+  if (a < 0.003) discard;
+
+  float alt = uSunAltitude;
+  float dayF = smoothstep(-1.0, 9.0, alt);
+  float nightF = 1.0 - smoothstep(-13.0, -3.0, alt);
+  float duskF = exp(-abs(alt - 0.5) * 0.14);
 
   // 2-tap directional lighting: sample toward the light (sun by day,
   // moon by night) for self-shadowing and sun-facing highlights.
@@ -128,11 +137,6 @@ void main() {
   vec2 fuv = (duv - uFlashPos) * vec2(aspect, 1.0);
   float sheet = exp(-dot(fuv, fuv) * 10.0) * 1.4 + 0.22;
   col += vec3(0.62, 0.72, 1.0) * uFlash * sheet;
-
-  float a = cov * uOpacity;
-  a *= mix(0.45, 1.0, smoothstep(0.0, 0.30, duv.y));
-  a *= smoothstep(-0.01, 0.12, rayDir.y);
-  if (a < 0.003) discard;
 
   gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>

@@ -50,8 +50,56 @@ export interface SkyPointer {
 const CAMERA_Z = 8;
 const FOV_DEG = 55;
 
+export const CLOUD_VISIBILITY_THRESHOLD = 0.003;
+
+export interface CloudOpacityStep {
+  cover: number;
+  targetOpacity: number;
+  opacity: number;
+  visible: boolean;
+}
+
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
+}
+
+/**
+ * Steps smoothed cloud opacity toward the condition/cover target, snapping
+ * completed fade-outs to zero and reporting whether the cloud quad is visible
+ * above the shader's alpha discard threshold.
+ */
+export function stepCloudOpacity(
+  currentOpacity: number,
+  condition: WeatherCondition,
+  cloudCover: number,
+  dt: number,
+): CloudOpacityStep {
+  const floor =
+    condition === 'thunderstorm'
+      ? 0.92
+      : condition === 'rain'
+        ? 0.78
+        : condition === 'fog'
+          ? 0.8
+          : condition === 'cloudy'
+            ? 0.62
+            : condition === 'snow'
+              ? 0.15
+              : 0;
+  const cover = clamp01(Math.max(cloudCover / 100, floor));
+  const targetOpacity =
+    clamp01(cover * 1.5) *
+    (condition === 'fog' ? 0.25 : condition === 'snow' ? 0.5 : 1);
+  let opacity = currentOpacity + (targetOpacity - currentOpacity) * Math.min(1, Math.max(0, dt) * 2);
+  if (targetOpacity === 0 && opacity < CLOUD_VISIBILITY_THRESHOLD) {
+    opacity = 0;
+  }
+  return {
+    cover,
+    targetOpacity,
+    opacity,
+    visible: opacity >= CLOUD_VISIBILITY_THRESHOLD,
+  };
 }
 
 /** Compass azimuth + elevation -> camera-space direction (camera faces south). */
@@ -186,6 +234,7 @@ export class ThreeSkyRenderer {
     this.cloudMesh.frustumCulled = false;
     this.cloudMesh.position.z = -16;
     this.cloudMesh.renderOrder = 5;
+    this.cloudMesh.visible = false;
     this.scene.add(this.cloudMesh);
 
     this.weather = new WeatherSystem(this.scene, this.shared);
@@ -309,25 +358,12 @@ export class ThreeSkyRenderer {
     }
 
     // Cloud cover with per-condition floors (mirrors the old 2D engine).
-    const floor =
-      state.condition === 'thunderstorm'
-        ? 0.92
-        : state.condition === 'rain'
-          ? 0.78
-          : state.condition === 'fog'
-            ? 0.8
-            : state.condition === 'cloudy'
-              ? 0.62
-              : state.condition === 'snow'
-                ? 0.15
-                : 0;
-    const cover = clamp01(Math.max(state.cloudCover / 100, floor));
+    const cloud = stepCloudOpacity(this.cloudOpacity, state.condition, state.cloudCover, dt);
+    const cover = cloud.cover;
     uniforms.uCloudCover.value = cover;
-    const targetOpacity =
-      clamp01(cover * 1.5) *
-      (state.condition === 'fog' ? 0.25 : state.condition === 'snow' ? 0.5 : 1);
-    this.cloudOpacity += (targetOpacity - this.cloudOpacity) * Math.min(1, dt * 2);
+    this.cloudOpacity = cloud.opacity;
     uniforms.uOpacity.value = this.cloudOpacity;
+    this.cloudMesh.visible = cloud.visible;
 
     // Central wind: smoothed speed + gusts, CPU-integrated offsets/clocks
     // shared by clouds (via uniforms) and the weather particle systems.

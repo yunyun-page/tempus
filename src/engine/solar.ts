@@ -199,12 +199,34 @@ function computeSolarAngles(date: Date, lat: number, lon: number): SolarAngles {
   };
 }
 
+export interface SolarPosition {
+  elevationDeg: number;
+  azimuthDeg: number;
+}
+
+/**
+ * Simplified NOAA solar elevation (-90..+90 deg) and azimuth (0..360 deg
+ * clockwise from north: 0=N, 90=E, 180=S, 270=W) computed in a single pass.
+ */
+export function getSolarPosition(date: Date, lat: number, lon: number): SolarPosition {
+  const { declRad, hourAngleRad, latRad, elevRad } = computeSolarAngles(date, lat, lon);
+  const radToDeg = 180 / Math.PI;
+  const elevationDeg = elevRad * radToDeg;
+  const cosAz =
+    (Math.sin(declRad) - Math.sin(elevRad) * Math.sin(latRad)) /
+    (Math.cos(elevRad) * Math.cos(latRad));
+  const azimuthFromNorth = Math.acos(Math.max(-1, Math.min(1, cosAz))) * radToDeg;
+  // Morning sun is east of south (<180°), afternoon/evening mirrors west.
+  const azimuthDeg = hourAngleRad > 0 ? 360 - azimuthFromNorth : azimuthFromNorth;
+  return { elevationDeg, azimuthDeg };
+}
+
 /**
  * Simplified NOAA solar elevation angle in degrees (-90..+90)
  * given UTC date, latitude (deg), and longitude (deg).
  */
 export function getSolarElevationDeg(date: Date, lat: number, lon: number): number {
-  return computeSolarAngles(date, lat, lon).elevRad / (Math.PI / 180);
+  return getSolarPosition(date, lat, lon).elevationDeg;
 }
 
 /**
@@ -212,13 +234,7 @@ export function getSolarElevationDeg(date: Date, lat: number, lon: number): numb
  * using the same simplified NOAA model as the elevation calculation.
  */
 export function getSolarAzimuthDeg(date: Date, lat: number, lon: number): number {
-  const { declRad, hourAngleRad, latRad, elevRad } = computeSolarAngles(date, lat, lon);
-  const cosAz =
-    (Math.sin(declRad) - Math.sin(elevRad) * Math.sin(latRad)) /
-    (Math.cos(elevRad) * Math.cos(latRad));
-  const azimuthFromNorth = Math.acos(Math.max(-1, Math.min(1, cosAz))) / (Math.PI / 180);
-  // Morning sun is east of south (<180°), afternoon/evening mirrors west.
-  return hourAngleRad > 0 ? 360 - azimuthFromNorth : azimuthFromNorth;
+  return getSolarPosition(date, lat, lon).azimuthDeg;
 }
 
 const SYNODIC_DAYS = 29.530588853;
