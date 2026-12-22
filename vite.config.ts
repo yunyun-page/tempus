@@ -19,11 +19,40 @@ function emitVersionJson(buildId: string): Plugin {
   };
 }
 
+function minifyGlslTemplates(): Plugin {
+  return {
+    name: 'minify-glsl-templates',
+    apply: 'build',
+    transform(code, id) {
+      if (!id.endsWith('.ts') || !code.includes('/* glsl */')) return null;
+      return code.replace(/\/\*\s*glsl\s*\*\/\s*`([^`]*)`/g, (_m, body: string) => {
+        const min = body
+          .replace(/\/\/[^\n]*/g, '')
+          .split('\n')
+          .map((line) =>
+            line
+              .trim()
+              .replace(/\s*([;,{}()=<>?:*/&|])\s*/g, '$1')
+              .replace(/ ([+-]) /g, '$1')
+              .replace(/ +/g, ' '),
+          )
+          .filter(Boolean)
+          .reduce((acc, line) => {
+            if (!acc) return line;
+            if (line.startsWith('#') || acc.endsWith('#')) return `${acc}\n${line}`;
+            return /[;{}]$/.test(acc) ? `${acc}${line}` : `${acc} ${line}`;
+          }, '');
+        return '`' + min + '`';
+      });
+    },
+  };
+}
+
 export default defineConfig(() => {
   const buildId = createBuildId();
 
   return {
-    plugins: [tailwindcss(), emitVersionJson(buildId)],
+    plugins: [tailwindcss(), emitVersionJson(buildId), minifyGlslTemplates()],
     define: {
       __APP_BUILD_ID__: JSON.stringify(buildId),
     },

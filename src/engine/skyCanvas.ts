@@ -1,12 +1,12 @@
-import type { ThreeSkyRenderer, SkyRenderState } from './three/skyRenderer';
+import type { WebGLSkyRenderer, SkyRenderState } from './webgl/skyRenderer';
 
 export type { SkyRenderState };
 /** Backwards-compatible alias for the previous 2D engine's state shape. */
 export type CanvasRenderState = SkyRenderState;
 
 /**
- * Seamless facade over the Three.js sky engine. The CSS gradient + HUD
- * paint immediately (0ms); the three.js chunk loads asynchronously and the
+ * Seamless facade over the custom WebGL sky engine. The CSS gradient + HUD
+ * paint immediately (0ms); the WebGL chunk loads asynchronously and the
  * canvas fades in (1s ease-out) only after its first frames render. With
  * reduced motion, no WebGL, an init failure or a lost context the facade
  * stays inert forever and the CSS sky remains as the silent fallback.
@@ -15,7 +15,7 @@ export class SkyCanvasEngine {
   public ready = false;
   public failed = false;
 
-  private renderer: ThreeSkyRenderer | null = null;
+  private renderer: WebGLSkyRenderer | null = null;
   private disposed = false;
   private framesRendered = 0;
   private pointer = { x: -9999, y: -9999, active: false };
@@ -55,16 +55,16 @@ export class SkyCanvasEngine {
 
   private async init(): Promise<void> {
     try {
-      const mod = await import('./three/skyRenderer');
+      const mod = await import('./webgl/skyRenderer');
       if (this.disposed || this.failed) return;
-      this.renderer = new mod.ThreeSkyRenderer(this.canvas);
+      this.renderer = new mod.WebGLSkyRenderer(this.canvas);
     } catch {
       this.failed = true;
       this.renderer = null;
     }
   }
 
-  /** Kept for API compatibility; the Three.js renderer self-sizes per frame. */
+  /** Kept for API compatibility; the WebGL renderer self-sizes per frame. */
   public resize(): void {}
 
   public setPointer(x: number, y: number, active = true): void {

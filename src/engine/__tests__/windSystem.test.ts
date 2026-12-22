@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WindSystem } from '../three/windSystem';
+import { WindSystem } from '../webgl/windSystem';
 
 describe('WindSystem', () => {
   it('smooths wind speed changes over a few seconds instead of jumping', () => {

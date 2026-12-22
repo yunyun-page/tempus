@@ -1,18 +1,24 @@
 import {
-  AdditiveBlending,
-  BufferAttribute,
-  BufferGeometry,
-  Color,
-  DoubleSide,
-  Mesh,
-  MeshBasicMaterial,
-  PlaneGeometry,
-  Points,
-  ShaderMaterial,
-  type IUniform,
-  type Scene,
-  Vector2,
-} from 'three';
+  ShaderProgram,
+  createArrayBuffer,
+  createElementBuffer,
+  drawUnitQuad,
+  joinGlsl,
+  setAdditiveBlending,
+  setNormalBlending,
+  type GLContext,
+} from './gl';
+import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
+import {
+  createMat4,
+  createRgbColor,
+  makeModelMatrix,
+  multiplyMat4,
+  type Mat4,
+  type RgbColor,
+  type Vec2,
+  type Vec3,
+} from './math';
 import type { SkyRenderState } from './skyRenderer';
 import type { WindFrame } from './windSystem';
 
@@ -22,7 +28,45 @@ export interface PhenomenaLevels {
   glass: number;
   frost: number;
 }
-import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
+
+export interface SharedUniforms {
+  uTime: number;
+  uResolution: Vec2;
+  uPixelRatio: number;
+  uSunDirection: Vec3;
+  uMoonDirection: Vec3;
+  uMoonPhase: number;
+  uMoonAltitude: number;
+  uSunAltitude: number;
+  uPalette0: RgbColor;
+  uPalette1: RgbColor;
+  uPalette2: RgbColor;
+  uPalette3: RgbColor;
+  uCloudCover: number;
+  uOpacity: number;
+  uSunScreenDir: Vec2;
+  uWindOffset: Vec2;
+  uWarpClock: number;
+  uWindNorm: number;
+  uCloudShade: number;
+  uStormDark: number;
+  uWhiteout: number;
+  uAurora: number;
+  uDust: number;
+  uRainbow: number;
+  uHeatHaze: number;
+  uGlassIntensity: number;
+  uFrostIntensity: number;
+  uOvercast: number;
+  uCloudSeed: Vec2;
+  uMouseUv: Vec2;
+  uMouseVel: Vec2;
+  uMouseSpeed: number;
+  uMouse: Vec2;
+  uFlash: number;
+  uFlashPos: Vec2;
+  uMist: number;
+}
 
 /**
  * GPU weather layer: wind-slanted rain streaks and depth-sorted snow are
@@ -33,6 +77,7 @@ import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
 
 const MAX_RAIN = 1600;
 const MAX_SNOW = 900;
+const MAX_DUST = 500;
 const MAX_BOLT_VERTICES = 1024;
 const MAX_BOLT_INDICES = 4096;
 
@@ -51,20 +96,26 @@ vec2 cursorWorldAt(float z) {
 }
 `;
 
-const RAIN_VERTEX = /* glsl */ `
+const RAIN_VERTEX = joinGlsl(
+  /* glsl */ `
+attribute vec3 position;
+attribute float aScale;
+attribute float aSpeed;
+
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
 uniform float uRainClock;
 uniform float uGustAmt;
 uniform float uHailMix;
 uniform float uWindSlant;
 uniform float uPixelRatio;
-attribute float aScale;
-attribute float aSpeed;
+
 varying float vAlpha;
 varying float vSlant;
 varying float vHalfW;
-
-${CURSOR_WORLD_GLSL}
-
+`,
+  CURSOR_WORLD_GLSL,
+  /* glsl */ `
 void main() {
   vec3 p = position;
   p.y = mod(p.y - uRainClock * (24.0 * aSpeed) * (1.0 + uHailMix * 0.7) + 20.0, 40.0) - 20.0;
@@ -92,7 +143,7 @@ void main() {
   vSlant = uWindSlant + cursorSlant;
   gl_Position = projectionMatrix * mv;
 }
-`;
+`);
 
 const RAIN_FRAGMENT = /* glsl */ `
 uniform float uAlpha;
@@ -114,26 +165,30 @@ void main() {
   // On bright overcast backgrounds near-white streaks vanish; shift toward
   // a darker slate/silver so the rain stays legible.
   colr = mix(colr, vec3(0.30, 0.36, 0.46), uOvercast * 0.8);
-  gl_FragColor = vec4(colr, a);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  gl_FragColor = vec4(linearToSrgb(colr), a);
 }
 `;
 
-const SNOW_VERTEX = /* glsl */ `
+const SNOW_VERTEX = joinGlsl(
+  /* glsl */ `
+attribute vec3 position;
+attribute float aScale;
+attribute float aSeed;
+
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
 uniform float uTime;
 uniform float uSnowClock;
 uniform float uWindSpeed;
 uniform float uGust;
 uniform float uWindDrift;
 uniform float uPixelRatio;
-attribute float aScale;
-attribute float aSeed;
+
 varying float vAlpha;
 varying float vNear;
-
-${CURSOR_WORLD_GLSL}
-
+`,
+  CURSOR_WORLD_GLSL,
+  /* glsl */ `
 void main() {
   vec3 p = position;
   p.y = mod(p.y - uSnowClock * (1.2 + aScale * 1.1) + 20.0, 40.0) - 20.0;
@@ -165,7 +220,7 @@ void main() {
   vAlpha = mix(0.62, 0.34, vNear) * (1.0 - smoothstep(28.0, 36.0, dist) * 0.5);
   gl_Position = projectionMatrix * mv;
 }
-`;
+`);
 
 const SNOW_FRAGMENT = /* glsl */ `
 uniform float uAlpha;
@@ -180,13 +235,17 @@ void main() {
   float outer = mix(0.30, 0.50, vNear);
   float a = (1.0 - smoothstep(inner, outer, d)) * vAlpha * uAlpha;
   if (a < 0.003) discard;
-  gl_FragColor = vec4(vec3(0.96, 0.98, 1.0), a);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  gl_FragColor = vec4(linearToSrgb(vec3(0.96, 0.98, 1.0)), a);
 }
 `;
 
 const FOG_VERTEX = /* glsl */ `
+attribute vec3 position;
+attribute vec2 uv;
+
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+
 varying vec2 vUv;
 
 void main() {
@@ -195,7 +254,8 @@ void main() {
 }
 `;
 
-const FOG_FRAGMENT = /* glsl */ `
+const FOG_FRAGMENT = joinGlsl(
+  /* glsl */ `
 varying vec2 vUv;
 uniform float uAlpha;
 uniform vec3 uColor;
@@ -204,11 +264,10 @@ uniform vec2 uWindOffset;
 uniform float uWindNorm;
 uniform float uFogClock;
 uniform vec2 uResolution;
-
-${NOISE_GLSL}
-
-${MOUSE_DISPLACE_GLSL}
-
+`,
+  NOISE_GLSL,
+  MOUSE_DISPLACE_GLSL,
+  /* glsl */ `
 void main() {
   // Cursor refraction pushes the fog layer aside locally; the cursor trail
   // also thins density by up to ~22%, refilling as mouse speed decays.
@@ -228,18 +287,21 @@ void main() {
   float a = shape * vertical * edges * uAlpha * 0.85;
   if (a < 0.003) discard;
   vec3 col = uColor + vec3(0.62, 0.72, 1.0) * uFlash * 0.35;
-  gl_FragColor = vec4(col, a);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  gl_FragColor = vec4(linearToSrgb(col), a);
 }
-`;
+`);
 
 const DUST_VERTEX = /* glsl */ `
+attribute vec3 position;
+attribute float aSeed;
+
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
 uniform float uTime;
 uniform float uDustAlpha;
 uniform float uPixelRatio;
 uniform vec2 uWindOffset;
-attribute float aSeed;
+
 varying float vAlpha;
 
 void main() {
@@ -261,24 +323,23 @@ void main() {
   float d = length(gl_PointCoord - 0.5);
   float a = (1.0 - smoothstep(0.08, 0.5, d)) * vAlpha;
   if (a < 0.003) discard;
-  gl_FragColor = vec4(vec3(0.85, 0.68, 0.42), a);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  gl_FragColor = vec4(linearToSrgb(vec3(0.85, 0.68, 0.42)), a);
 }
 `;
 
 // Foreground glass: lifecycle droplets (birth -> dwell -> slide -> despawn,
 // max 7 slots) + corner frost. No permanent static droplets.
-const GLASS_FRAGMENT = /* glsl */ `
+const GLASS_FRAGMENT = joinGlsl(
+  /* glsl */ `
 varying vec2 vUv;
 uniform float uTime;
 uniform vec2 uResolution;
 uniform float uGlassIntensity;
 uniform float uFrostIntensity;
 uniform float uOvercast;
-
-${NOISE_GLSL}
-
+`,
+  NOISE_GLSL,
+  /* glsl */ `
 float dropHash(float a, float b) {
   return fract(sin(a * 127.1 + b * 311.7) * 43758.5453);
 }
@@ -384,9 +445,31 @@ void main() {
   // Bright overcast glass: pale droplets vanish on a pale sky — deepen
   // toward slate so drops (and their runners) stay legible.
   col = mix(col, vec3(0.52, 0.60, 0.70), uOvercast * 0.6 * (1.0 - clamp(frost * 2.0, 0.0, 1.0)));
-  gl_FragColor = vec4(col, a);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  gl_FragColor = vec4(linearToSrgb(col), a);
+}
+`);
+
+const BOLT_VERTEX = /* glsl */ `
+attribute vec3 position;
+attribute vec3 color;
+
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+
+varying vec3 vColor;
+
+void main() {
+  vColor = color;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const BOLT_FRAGMENT = /* glsl */ `
+uniform float uOpacity;
+varying vec3 vColor;
+
+void main() {
+  gl_FragColor = vec4(linearToSrgb(vColor), uOpacity);
 }
 `;
 
@@ -399,36 +482,72 @@ export class WeatherSystem {
   /** Current sheet-lightning envelope (0..~1.4), shared into sky/cloud shaders. */
   public flashIntensity = 0;
 
-  private rain: Points;
-  private rainMaterial: ShaderMaterial;
-  private snow: Points;
-  private snowMaterial: ShaderMaterial;
-  private fogMesh: Mesh;
-  private fogMaterial: ShaderMaterial;
-  private dust: Points;
-  private dustMaterial: ShaderMaterial;
-  private glassMesh: Mesh;
-  private glassMaterial: ShaderMaterial;
-  private bolt: Mesh;
-  private boltMaterial: MeshBasicMaterial;
-  private boltPositions: Float32Array;
-  private boltColors: Float32Array;
-  private boltIndex: Uint32Array;
+  private readonly rainProgram: ShaderProgram;
+  private readonly rainPosBuf: WebGLBuffer;
+  private readonly rainScaleBuf: WebGLBuffer;
+  private readonly rainSpeedBuf: WebGLBuffer;
+  private rainVisible = false;
+  private rainCount = 0;
+  private rainWindSlant = 0.2;
+  private rainClock = 0;
+  private rainGustAmt = 0;
+  private rainHailMix = 0;
+  private rainAlpha = 0;
 
-  private shared: Record<string, IUniform>;
+  private readonly snowProgram: ShaderProgram;
+  private readonly snowPosBuf: WebGLBuffer;
+  private readonly snowScaleBuf: WebGLBuffer;
+  private readonly snowSeedBuf: WebGLBuffer;
+  private snowVisible = false;
+  private snowCount = 0;
+  private snowClock = 0;
+  private snowWindSpeed = 0;
+  private snowGust = 0;
+  private snowWindDrift = 0;
+  private snowAlpha = 0;
+
+  private readonly fogProgram: ShaderProgram;
+  private readonly fogModel = createMat4();
+  private fogVisible = false;
+  private fogAlpha = 0;
+  private fogClock = 0;
+  private readonly fogColor = createRgbColor('#dbe7f2');
+
+  private readonly dustProgram: ShaderProgram;
+  private readonly dustPosBuf: WebGLBuffer;
+  private readonly dustSeedBuf: WebGLBuffer;
+  private dustVisible = false;
+  private dustAlpha = 0;
+
+  private readonly glassProgram: ShaderProgram;
+  private readonly glassModel = createMat4();
+  private glassVisible = false;
+
+  private readonly boltProgram: ShaderProgram;
+  private readonly boltPosBuf: WebGLBuffer;
+  private readonly boltColorBuf: WebGLBuffer;
+  private readonly boltIndexBuf: WebGLBuffer;
+  private readonly boltPositions = new Float32Array(MAX_BOLT_VERTICES * 3);
+  private readonly boltColors = new Float32Array(MAX_BOLT_VERTICES * 3);
+  private readonly boltIndex = new Uint16Array(MAX_BOLT_INDICES);
+  private boltVisible = false;
+  private boltIndexCount = 0;
+  private boltOpacity = 0;
+
+  private readonly tmpMv = createMat4();
   private flashAge = 10;
   private autoTimer = 2.5;
   private boltWidth = 40;
   private boltHeight = 24;
 
-  constructor(scene: Scene, shared: Record<string, IUniform>) {
-    this.shared = shared;
-
+  constructor(
+    private readonly gl: GLContext,
+    private readonly quadBuf: WebGLBuffer,
+    private readonly shared: SharedUniforms,
+  ) {
     // --- Rain (GPU-stateless streak points) ---
-    const rainGeo = new BufferGeometry();
     {
-      const expected = MAX_RAIN * 3;
-      const pos = new Float32Array(expected);
+      const pos = new Float32Array(MAX_RAIN * 3);
       const scale = new Float32Array(MAX_RAIN);
       const speed = new Float32Array(MAX_RAIN);
       for (let i = 0; i < MAX_RAIN; i++) {
@@ -438,38 +557,13 @@ export class WeatherSystem {
         scale[i] = 0.6 + Math.random() * 1.0;
         speed[i] = 0.75 + Math.random() * 0.7;
       }
-      rainGeo.setAttribute('position', new BufferAttribute(pos, 3));
-      rainGeo.setAttribute('aScale', new BufferAttribute(scale, 1));
-      rainGeo.setAttribute('aSpeed', new BufferAttribute(speed, 1));
+      this.rainPosBuf = createArrayBuffer(gl, pos, gl.STATIC_DRAW);
+      this.rainScaleBuf = createArrayBuffer(gl, scale, gl.STATIC_DRAW);
+      this.rainSpeedBuf = createArrayBuffer(gl, speed, gl.STATIC_DRAW);
+      this.rainProgram = new ShaderProgram(gl, RAIN_VERTEX, RAIN_FRAGMENT);
     }
-    this.rainMaterial = new ShaderMaterial({
-      vertexShader: RAIN_VERTEX,
-      fragmentShader: RAIN_FRAGMENT,
-      uniforms: {
-        uRainClock: { value: 0 },
-        uGustAmt: { value: 0 },
-        uHailMix: { value: 0 },
-        uOvercast: shared.uOvercast,
-        uWindSlant: { value: 0.2 },
-        uPixelRatio: shared.uPixelRatio,
-        uAlpha: { value: 0 },
-        uMouseUv: shared.uMouseUv,
-        uMouseVel: shared.uMouseVel,
-        uMouseSpeed: shared.uMouseSpeed,
-        uResolution: shared.uResolution,
-      },
-      transparent: true,
-      depthWrite: false,
-      depthTest: false,
-    });
-    this.rain = new Points(rainGeo, this.rainMaterial);
-    this.rain.frustumCulled = false;
-    this.rain.visible = false;
-    this.rain.renderOrder = 10;
-    scene.add(this.rain);
 
     // --- Snow (GPU-stateless soft points with sine turbulence) ---
-    const snowGeo = new BufferGeometry();
     {
       const pos = new Float32Array(MAX_SNOW * 3);
       const scale = new Float32Array(MAX_SNOW);
@@ -481,65 +575,16 @@ export class WeatherSystem {
         scale[i] = 0.6 + Math.random() * 1.8;
         seed[i] = Math.random();
       }
-      snowGeo.setAttribute('position', new BufferAttribute(pos, 3));
-      snowGeo.setAttribute('aScale', new BufferAttribute(scale, 1));
-      snowGeo.setAttribute('aSeed', new BufferAttribute(seed, 1));
+      this.snowPosBuf = createArrayBuffer(gl, pos, gl.STATIC_DRAW);
+      this.snowScaleBuf = createArrayBuffer(gl, scale, gl.STATIC_DRAW);
+      this.snowSeedBuf = createArrayBuffer(gl, seed, gl.STATIC_DRAW);
+      this.snowProgram = new ShaderProgram(gl, SNOW_VERTEX, SNOW_FRAGMENT);
     }
-    this.snowMaterial = new ShaderMaterial({
-      vertexShader: SNOW_VERTEX,
-      fragmentShader: SNOW_FRAGMENT,
-      uniforms: {
-        uTime: shared.uTime,
-        uSnowClock: { value: 0 },
-        uWindSpeed: { value: 0 },
-        uGust: { value: 0 },
-        uWindDrift: { value: 0 },
-        uPixelRatio: shared.uPixelRatio,
-        uAlpha: { value: 0 },
-        uMouseUv: shared.uMouseUv,
-        uMouseVel: shared.uMouseVel,
-        uMouseSpeed: shared.uMouseSpeed,
-        uResolution: shared.uResolution,
-      },
-      transparent: true,
-      depthWrite: false,
-      depthTest: false,
-    });
-    this.snow = new Points(snowGeo, this.snowMaterial);
-    this.snow.frustumCulled = false;
-    this.snow.visible = false;
-    this.snow.renderOrder = 11;
-    scene.add(this.snow);
 
     // --- Fog sheet ---
-    this.fogMaterial = new ShaderMaterial({
-      vertexShader: FOG_VERTEX,
-      fragmentShader: FOG_FRAGMENT,
-      uniforms: {
-        uAlpha: { value: 0 },
-        uColor: { value: new Color('#dbe7f2') },
-        uFlash: shared.uFlash,
-        uWindOffset: shared.uWindOffset,
-        uWindNorm: shared.uWindNorm,
-        uFogClock: { value: 0 },
-        uResolution: shared.uResolution,
-        uMouseUv: shared.uMouseUv,
-        uMouseVel: shared.uMouseVel,
-        uMouseSpeed: shared.uMouseSpeed,
-      },
-      transparent: true,
-      depthWrite: false,
-      depthTest: false,
-    });
-    this.fogMesh = new Mesh(new PlaneGeometry(1, 1), this.fogMaterial);
-    this.fogMesh.frustumCulled = false;
-    this.fogMesh.visible = false;
-    this.fogMesh.renderOrder = 9;
-    scene.add(this.fogMesh);
+    this.fogProgram = new ShaderProgram(gl, FOG_VERTEX, FOG_FRAGMENT);
 
     // --- Dust motes (warm specks scrolling with the accumulated wind) ---
-    const MAX_DUST = 500;
-    const dustGeo = new BufferGeometry();
     {
       const pos = new Float32Array(MAX_DUST * 3);
       const seed = new Float32Array(MAX_DUST);
@@ -549,85 +594,29 @@ export class WeatherSystem {
         pos[i * 3 + 2] = -3 - Math.random() * 25;
         seed[i] = Math.random();
       }
-      dustGeo.setAttribute('position', new BufferAttribute(pos, 3));
-      dustGeo.setAttribute('aSeed', new BufferAttribute(seed, 1));
+      this.dustPosBuf = createArrayBuffer(gl, pos, gl.STATIC_DRAW);
+      this.dustSeedBuf = createArrayBuffer(gl, seed, gl.STATIC_DRAW);
+      this.dustProgram = new ShaderProgram(gl, DUST_VERTEX, DUST_FRAGMENT);
     }
-    this.dustMaterial = new ShaderMaterial({
-      vertexShader: DUST_VERTEX,
-      fragmentShader: DUST_FRAGMENT,
-      uniforms: {
-        uTime: shared.uTime,
-        uDustAlpha: { value: 0 },
-        uPixelRatio: shared.uPixelRatio,
-        uWindOffset: shared.uWindOffset,
-      },
-      transparent: true,
-      depthWrite: false,
-      depthTest: false,
-    });
-    this.dust = new Points(dustGeo, this.dustMaterial);
-    this.dust.frustumCulled = false;
-    this.dust.visible = false;
-    this.dust.renderOrder = 11;
-    scene.add(this.dust);
 
     // --- Foreground glass (droplets + corner frost, below the HUD) ---
-    this.glassMaterial = new ShaderMaterial({
-      vertexShader: FOG_VERTEX,
-      fragmentShader: GLASS_FRAGMENT,
-      uniforms: {
-        uTime: shared.uTime,
-        uResolution: shared.uResolution,
-        uGlassIntensity: shared.uGlassIntensity,
-        uFrostIntensity: shared.uFrostIntensity,
-        uOvercast: shared.uOvercast,
-      },
-      transparent: true,
-      depthWrite: false,
-      depthTest: false,
-    });
-    this.glassMesh = new Mesh(new PlaneGeometry(1, 1), this.glassMaterial);
-    this.glassMesh.frustumCulled = false;
-    this.glassMesh.visible = false;
-    this.glassMesh.renderOrder = 20;
-    scene.add(this.glassMesh);
+    this.glassProgram = new ShaderProgram(gl, FOG_VERTEX, GLASS_FRAGMENT);
 
-    // --- Lightning bolt: one continuous ribbon mesh per strike (shared
-    // vertices along each polyline, so joints never double-blend into
-    // glowing nodes; width/brightness taper along the channel). ---
-    this.boltPositions = new Float32Array(MAX_BOLT_VERTICES * 3);
-    this.boltColors = new Float32Array(MAX_BOLT_VERTICES * 3);
-    this.boltIndex = new Uint32Array(MAX_BOLT_INDICES);
-    const boltGeo = new BufferGeometry();
-    boltGeo.setAttribute('position', new BufferAttribute(this.boltPositions, 3));
-    boltGeo.setAttribute('color', new BufferAttribute(this.boltColors, 3));
-    boltGeo.setIndex(new BufferAttribute(this.boltIndex, 1));
-    boltGeo.setDrawRange(0, 0);
-    this.boltMaterial = new MeshBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0,
-      blending: AdditiveBlending,
-      depthWrite: false,
-      depthTest: false,
-      side: DoubleSide,
-    });
-    this.bolt = new Mesh(boltGeo, this.boltMaterial);
-    this.bolt.frustumCulled = false;
-    this.bolt.visible = false;
-    this.bolt.renderOrder = 12;
-    scene.add(this.bolt);
+    // --- Lightning bolt: one continuous ribbon mesh per strike (Uint16Array
+    // indices for WebGL1 compatibility without OES_element_index_uint). ---
+    this.boltPosBuf = createArrayBuffer(gl, this.boltPositions, gl.DYNAMIC_DRAW);
+    this.boltColorBuf = createArrayBuffer(gl, this.boltColors, gl.DYNAMIC_DRAW);
+    this.boltIndexBuf = createElementBuffer(gl, this.boltIndex, gl.DYNAMIC_DRAW);
+    this.boltProgram = new ShaderProgram(gl, BOLT_VERTEX, BOLT_FRAGMENT);
   }
 
   public setGlassLayout(width: number, height: number): void {
-    this.glassMesh.scale.set(width * 1.05, height * 1.05, 1);
-    this.glassMesh.position.set(0, 0, -2);
+    makeModelMatrix(0, 0, -2, width * 1.05, height * 1.05, 1, this.glassModel);
   }
 
   /** Frustum sizes (world units) at the fog and bolt planes, for layout. */
   public setLayout(fogWidth: number, fogHeight: number, boltWidth: number, boltHeight: number): void {
-    this.fogMesh.scale.set(fogWidth * 1.25, fogHeight * 0.74, 1);
-    this.fogMesh.position.set(0, -fogHeight * 0.19, -7);
+    makeModelMatrix(0, -fogHeight * 0.19, -7, fogWidth * 1.25, fogHeight * 0.74, 1, this.fogModel);
     this.boltWidth = boltWidth;
     this.boltHeight = boltHeight;
   }
@@ -708,7 +697,7 @@ export class WeatherSystem {
     let iCursor = 0;
     for (const ch of channels) {
       const { pts } = ch;
-      if (pts.length < 2 || vCursor + pts.length * 2 > MAX_BOLT_VERTICES) break;
+      if (pts.length < 2 || vCursor / 3 + pts.length * 2 > MAX_BOLT_VERTICES) break;
       const base = vCursor / 3;
       for (let i = 0; i < pts.length; i++) {
         const pt = pts[i];
@@ -767,15 +756,17 @@ export class WeatherSystem {
       }
     }
 
-    const geo = this.bolt.geometry;
-    geo.setDrawRange(0, iCursor);
-    geo.attributes.position.needsUpdate = true;
-    geo.attributes.color.needsUpdate = true;
-    if (geo.index) geo.index.needsUpdate = true;
-    this.bolt.visible = true;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.boltPosBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.boltPositions.subarray(0, vCursor));
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.boltColorBuf);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.boltColors.subarray(0, vCursor));
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.boltIndexBuf);
+    gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, this.boltIndex.subarray(0, iCursor));
 
-    const flashPos = this.shared.uFlashPos?.value as Vector2 | undefined;
-    flashPos?.set(ndcX * 0.5 + 0.5, 0.78);
+    this.boltIndexCount = iCursor;
+    this.boltVisible = iCursor > 0;
+    this.shared.uFlashPos.set(ndcX * 0.5 + 0.5, 0.78);
   }
 
   private envelope(t: number): number {
@@ -800,58 +791,57 @@ export class WeatherSystem {
     // Rain + storm share the streak system. Slant angle grows with the
     // effective (gust-inclusive) wind: ~3° calm, ~40° in storm gusts.
     const raining = condition === 'rain' || condition === 'thunderstorm';
-    this.rain.visible = raining;
+    this.rainVisible = raining;
     if (raining) {
-      const geo = this.rain.geometry;
-      const count =
+      this.rainCount =
         intensity === 'heavy'
           ? MAX_RAIN
           : intensity === 'moderate'
             ? Math.round(MAX_RAIN * 0.7)
             : Math.round(MAX_RAIN * 0.42);
-      geo.setDrawRange(0, count);
       const slantDeg = Math.max(2, Math.min(42, 2 + effWind * 2.4));
-      this.rainMaterial.uniforms.uWindSlant.value =
+      this.rainWindSlant =
         ((windSign * Math.tan((slantDeg * Math.PI) / 180)) / 0.9) * (1 - phenom.hail * 0.55);
-      this.rainMaterial.uniforms.uRainClock.value = wind.rainClock;
-      this.rainMaterial.uniforms.uGustAmt.value = rainGust;
-      this.rainMaterial.uniforms.uHailMix.value = phenom.hail;
-      this.rainMaterial.uniforms.uAlpha.value =
-        intensity === 'heavy' ? 1 : intensity === 'moderate' ? 0.8 : 0.55;
+      this.rainClock = wind.rainClock;
+      this.rainGustAmt = rainGust;
+      this.rainHailMix = phenom.hail;
+      this.rainAlpha = intensity === 'heavy' ? 1 : intensity === 'moderate' ? 0.8 : 0.55;
     }
 
     const snowing = condition === 'snow';
-    this.snow.visible = snowing;
+    this.snowVisible = snowing;
     if (snowing) {
-      const geo = this.snow.geometry;
-      const count =
-        intensity === 'heavy' ? MAX_SNOW : intensity === 'moderate' ? Math.round(MAX_SNOW * 0.66) : Math.round(MAX_SNOW * 0.4);
-      geo.setDrawRange(0, count);
-      this.snowMaterial.uniforms.uSnowClock.value = wind.snowFallClock;
-      this.snowMaterial.uniforms.uWindSpeed.value = effWind;
-      this.snowMaterial.uniforms.uGust.value = wind.gust;
-      this.snowMaterial.uniforms.uWindDrift.value = windSign * effWind * 0.35;
-      this.snowMaterial.uniforms.uAlpha.value =
-        intensity === 'heavy' ? 1 : intensity === 'moderate' ? 0.9 : 0.7;
+      this.snowCount =
+        intensity === 'heavy'
+          ? MAX_SNOW
+          : intensity === 'moderate'
+            ? Math.round(MAX_SNOW * 0.66)
+            : Math.round(MAX_SNOW * 0.4);
+      this.snowClock = wind.snowFallClock;
+      this.snowWindSpeed = effWind;
+      this.snowGust = wind.gust;
+      this.snowWindDrift = windSign * effWind * 0.35;
+      this.snowAlpha = intensity === 'heavy' ? 1 : intensity === 'moderate' ? 0.9 : 0.7;
     }
 
     const foggy = condition === 'fog';
-    this.fogMesh.visible = foggy;
+    this.fogVisible = foggy;
     if (foggy) {
       const windFade = 1 - Math.min(1, effWind / 16) * 0.45;
-      this.fogMaterial.uniforms.uAlpha.value =
-        (intensity === 'heavy' ? 0.95 : intensity === 'moderate' ? 0.7 : 0.45) * windFade;
-      this.fogMaterial.uniforms.uFogClock.value = wind.fogClock;
-      const palette1 = this.shared.uPalette1?.value as Color | undefined;
-      const fogColor = this.fogMaterial.uniforms.uColor.value as Color;
-      if (palette1) fogColor.copy(palette1).lerp(new Color('#ffffff'), 0.35);
+      this.fogAlpha = (intensity === 'heavy' ? 0.95 : intensity === 'moderate' ? 0.7 : 0.45) * windFade;
+      this.fogClock = wind.fogClock;
+      const p1 = this.shared.uPalette1;
+      // Linear lerp toward white (1, 1, 1) by 0.35 with zero allocations.
+      this.fogColor[0] = p1[0] + (1 - p1[0]) * 0.35;
+      this.fogColor[1] = p1[1] + (1 - p1[1]) * 0.35;
+      this.fogColor[2] = p1[2] + (1 - p1[2]) * 0.35;
     }
 
-    this.dust.visible = phenom.dust > 0.02;
-    if (this.dust.visible) {
-      this.dustMaterial.uniforms.uDustAlpha.value = phenom.dust * 0.55;
+    this.dustVisible = phenom.dust > 0.02;
+    if (this.dustVisible) {
+      this.dustAlpha = phenom.dust * 0.55;
     }
-    this.glassMesh.visible = phenom.glass > 0.02 || phenom.frost > 0.02;
+    this.glassVisible = phenom.glass > 0.02 || phenom.frost > 0.02;
 
     // Automatic strikes while a UI thunderstorm is active.
     if (condition === 'thunderstorm') {
@@ -865,27 +855,188 @@ export class WeatherSystem {
 
     this.flashAge += dt;
     this.flashIntensity = this.envelope(this.flashAge);
-    if (this.shared.uFlash) {
-      this.shared.uFlash.value = this.flashIntensity * 0.85;
-    }
-    this.boltMaterial.opacity = Math.min(1, this.flashIntensity * 1.15);
+    this.shared.uFlash = this.flashIntensity * 0.85;
+    this.boltOpacity = Math.min(1, this.flashIntensity * 1.15);
     if (this.flashIntensity < 0.02) {
-      this.bolt.visible = false;
+      this.boltVisible = false;
+    }
+  }
+
+  private drawPoints(
+    prog: ShaderProgram,
+    count: number,
+    posBuf: WebGLBuffer,
+    attr1Name: string,
+    attr1Buf: WebGLBuffer,
+    attr2Name?: string,
+    attr2Buf?: WebGLBuffer,
+  ): void {
+    const gl = this.gl;
+    const l0 = prog.attrib('position');
+    const l1 = prog.attrib(attr1Name);
+    const l2 = attr2Name ? prog.attrib(attr2Name) : -1;
+    if (l0 >= 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.enableVertexAttribArray(l0);
+      gl.vertexAttribPointer(l0, 3, gl.FLOAT, false, 0, 0);
+    }
+    if (l1 >= 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, attr1Buf);
+      gl.enableVertexAttribArray(l1);
+      gl.vertexAttribPointer(l1, 1, gl.FLOAT, false, 0, 0);
+    }
+    if (l2 >= 0 && attr2Buf) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, attr2Buf);
+      gl.enableVertexAttribArray(l2);
+      gl.vertexAttribPointer(l2, 1, gl.FLOAT, false, 0, 0);
+    }
+    gl.drawArrays(gl.POINTS, 0, count);
+    if (l0 >= 0) gl.disableVertexAttribArray(l0);
+    if (l1 >= 0) gl.disableVertexAttribArray(l1);
+    if (l2 >= 0) gl.disableVertexAttribArray(l2);
+  }
+
+  /** Renders all weather layers in exact renderOrder: fog (9), rain (10), snow & dust (11), bolt (12), glass (20). */
+  public render(viewMatrix: Mat4, projectionMatrix: Mat4): void {
+    const gl = this.gl;
+    const s = this.shared;
+
+    // Pass 3: fogMesh (renderOrder 9)
+    if (this.fogVisible) {
+      setNormalBlending(gl);
+      const prog = this.fogProgram;
+      prog.use();
+      multiplyMat4(viewMatrix, this.fogModel, this.tmpMv);
+      prog.setMat4('modelViewMatrix', this.tmpMv);
+      prog.setMat4('projectionMatrix', projectionMatrix);
+      prog.set1f('uAlpha', this.fogAlpha);
+      prog.setColor('uColor', this.fogColor);
+      prog.set1f('uFlash', s.uFlash);
+      prog.setVec2('uWindOffset', s.uWindOffset);
+      prog.set1f('uWindNorm', s.uWindNorm);
+      prog.set1f('uFogClock', this.fogClock);
+      prog.setCursor(s.uResolution, s.uMouseUv, s.uMouseVel, s.uMouseSpeed);
+      drawUnitQuad(gl, this.quadBuf, prog);
+    }
+
+    // Pass 4: rain (renderOrder 10)
+    if (this.rainVisible && this.rainCount > 0) {
+      setNormalBlending(gl);
+      const prog = this.rainProgram;
+      prog.use();
+      prog.setMat4('modelViewMatrix', viewMatrix);
+      prog.setMat4('projectionMatrix', projectionMatrix);
+      prog.set1f('uRainClock', this.rainClock);
+      prog.set1f('uGustAmt', this.rainGustAmt);
+      prog.set1f('uHailMix', this.rainHailMix);
+      prog.set1f('uOvercast', s.uOvercast);
+      prog.set1f('uWindSlant', this.rainWindSlant);
+      prog.set1f('uPixelRatio', s.uPixelRatio);
+      prog.set1f('uAlpha', this.rainAlpha);
+      prog.setCursor(s.uResolution, s.uMouseUv, s.uMouseVel, s.uMouseSpeed);
+      this.drawPoints(prog, this.rainCount, this.rainPosBuf, 'aScale', this.rainScaleBuf, 'aSpeed', this.rainSpeedBuf);
+    }
+
+    // Pass 5: snow (renderOrder 11)
+    if (this.snowVisible && this.snowCount > 0) {
+      setNormalBlending(gl);
+      const prog = this.snowProgram;
+      prog.use();
+      prog.setMat4('modelViewMatrix', viewMatrix);
+      prog.setMat4('projectionMatrix', projectionMatrix);
+      prog.set1f('uTime', s.uTime);
+      prog.set1f('uSnowClock', this.snowClock);
+      prog.set1f('uWindSpeed', this.snowWindSpeed);
+      prog.set1f('uGust', this.snowGust);
+      prog.set1f('uWindDrift', this.snowWindDrift);
+      prog.set1f('uPixelRatio', s.uPixelRatio);
+      prog.set1f('uAlpha', this.snowAlpha);
+      prog.setCursor(s.uResolution, s.uMouseUv, s.uMouseVel, s.uMouseSpeed);
+      this.drawPoints(prog, this.snowCount, this.snowPosBuf, 'aScale', this.snowScaleBuf, 'aSeed', this.snowSeedBuf);
+    }
+
+    // Pass 6: dust (renderOrder 11)
+    if (this.dustVisible) {
+      setNormalBlending(gl);
+      const prog = this.dustProgram;
+      prog.use();
+      prog.setMat4('modelViewMatrix', viewMatrix);
+      prog.setMat4('projectionMatrix', projectionMatrix);
+      prog.set1f('uTime', s.uTime);
+      prog.set1f('uDustAlpha', this.dustAlpha);
+      prog.set1f('uPixelRatio', s.uPixelRatio);
+      prog.setVec2('uWindOffset', s.uWindOffset);
+      this.drawPoints(prog, MAX_DUST, this.dustPosBuf, 'aSeed', this.dustSeedBuf);
+    }
+
+    // Pass 7: bolt (renderOrder 12, additive blending SRC_ALPHA / ONE, no backface culling)
+    if (this.boltVisible && this.boltIndexCount > 0) {
+      setAdditiveBlending(gl);
+      gl.disable(gl.CULL_FACE);
+      const prog = this.boltProgram;
+      prog.use();
+      prog.setMat4('modelViewMatrix', viewMatrix);
+      prog.setMat4('projectionMatrix', projectionMatrix);
+      prog.set1f('uOpacity', this.boltOpacity);
+
+      const posLoc = prog.attrib('position');
+      const colorLoc = prog.attrib('color');
+      if (posLoc >= 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.boltPosBuf);
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 3, gl.FLOAT, false, 0, 0);
+      }
+      if (colorLoc >= 0) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.boltColorBuf);
+        gl.enableVertexAttribArray(colorLoc);
+        gl.vertexAttribPointer(colorLoc, 3, gl.FLOAT, false, 0, 0);
+      }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.boltIndexBuf);
+      gl.drawElements(gl.TRIANGLES, this.boltIndexCount, gl.UNSIGNED_SHORT, 0);
+      if (posLoc >= 0) gl.disableVertexAttribArray(posLoc);
+      if (colorLoc >= 0) gl.disableVertexAttribArray(colorLoc);
+    }
+
+    // Pass 8: glassMesh (renderOrder 20)
+    if (this.glassVisible) {
+      setNormalBlending(gl);
+      const prog = this.glassProgram;
+      prog.use();
+      multiplyMat4(viewMatrix, this.glassModel, this.tmpMv);
+      prog.setMat4('modelViewMatrix', this.tmpMv);
+      prog.setMat4('projectionMatrix', projectionMatrix);
+      prog.set1f('uTime', s.uTime);
+      prog.setVec2('uResolution', s.uResolution);
+      prog.set1f('uGlassIntensity', s.uGlassIntensity);
+      prog.set1f('uFrostIntensity', s.uFrostIntensity);
+      prog.set1f('uOvercast', s.uOvercast);
+      drawUnitQuad(gl, this.quadBuf, prog);
     }
   }
 
   public dispose(): void {
-    this.rain.geometry.dispose();
-    this.rainMaterial.dispose();
-    this.snow.geometry.dispose();
-    this.snowMaterial.dispose();
-    this.fogMesh.geometry.dispose();
-    this.fogMaterial.dispose();
-    this.dust.geometry.dispose();
-    this.dustMaterial.dispose();
-    this.glassMesh.geometry.dispose();
-    this.glassMaterial.dispose();
-    this.bolt.geometry.dispose();
-    this.boltMaterial.dispose();
+    const gl = this.gl;
+    gl.deleteBuffer(this.rainPosBuf);
+    gl.deleteBuffer(this.rainScaleBuf);
+    gl.deleteBuffer(this.rainSpeedBuf);
+    this.rainProgram.dispose();
+
+    gl.deleteBuffer(this.snowPosBuf);
+    gl.deleteBuffer(this.snowScaleBuf);
+    gl.deleteBuffer(this.snowSeedBuf);
+    this.snowProgram.dispose();
+
+    this.fogProgram.dispose();
+
+    gl.deleteBuffer(this.dustPosBuf);
+    gl.deleteBuffer(this.dustSeedBuf);
+    this.dustProgram.dispose();
+
+    this.glassProgram.dispose();
+
+    gl.deleteBuffer(this.boltPosBuf);
+    gl.deleteBuffer(this.boltColorBuf);
+    gl.deleteBuffer(this.boltIndexBuf);
+    this.boltProgram.dispose();
   }
 }

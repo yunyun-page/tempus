@@ -1,4 +1,4 @@
-import { ShaderMaterial, type IUniform } from 'three';
+import { joinGlsl } from './gl';
 import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
 
 /**
@@ -11,6 +11,14 @@ import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
  * wind speed, high veil at ~0.35x; forms evolve only gradually.
  */
 export const CLOUD_VERTEX_SHADER = /* glsl */ `
+attribute vec3 position;
+attribute vec2 uv;
+
+uniform mat4 modelMatrix;
+uniform mat4 viewMatrix;
+uniform mat4 projectionMatrix;
+uniform vec3 cameraPosition;
+
 varying vec2 vUv;
 varying vec3 vWorldDirection;
 
@@ -22,7 +30,8 @@ void main() {
 }
 `;
 
-export const CLOUD_FRAGMENT_SHADER = /* glsl */ `
+export const CLOUD_FRAGMENT_SHADER = joinGlsl(
+  /* glsl */ `
 varying vec2 vUv;
 varying vec3 vWorldDirection;
 
@@ -43,11 +52,10 @@ uniform vec2 uFlashPos;
 uniform float uCloudShade;
 uniform vec2 uCloudSeed;
 uniform float uOvercast;
-
-${NOISE_GLSL}
-
-${MOUSE_DISPLACE_GLSL}
-
+`,
+  NOISE_GLSL,
+  MOUSE_DISPLACE_GLSL,
+  /* glsl */ `
 float cloudDensity(vec2 puv) {
   // Slow internal morph only (condensation drift over tens of seconds);
   // the deck itself translates rigidly with the accumulated wind offset.
@@ -134,40 +142,6 @@ void main() {
   a *= smoothstep(-0.01, 0.12, rayDir.y);
   if (a < 0.003) discard;
 
-  gl_FragColor = vec4(col, a);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  gl_FragColor = vec4(linearToSrgb(col), a);
 }
-`;
-
-export function createCloudMaterial(shared: Record<string, IUniform>): ShaderMaterial {
-  return new ShaderMaterial({
-    vertexShader: CLOUD_VERTEX_SHADER,
-    fragmentShader: CLOUD_FRAGMENT_SHADER,
-    uniforms: {
-      uTime: shared.uTime,
-      uResolution: shared.uResolution,
-      uCloudCover: shared.uCloudCover,
-      uOpacity: shared.uOpacity,
-      uSunAltitude: shared.uSunAltitude,
-      uSunDirection: shared.uSunDirection,
-      uMoonDirection: shared.uMoonDirection,
-      uPalette2: shared.uPalette2,
-      uPalette3: shared.uPalette3,
-      uWindOffset: shared.uWindOffset,
-      uWarpClock: shared.uWarpClock,
-      uMouse: shared.uMouse,
-      uFlash: shared.uFlash,
-      uFlashPos: shared.uFlashPos,
-      uMouseUv: shared.uMouseUv,
-      uMouseVel: shared.uMouseVel,
-      uMouseSpeed: shared.uMouseSpeed,
-      uCloudShade: shared.uCloudShade,
-      uCloudSeed: shared.uCloudSeed,
-      uOvercast: shared.uOvercast,
-    },
-    transparent: true,
-    depthWrite: false,
-    depthTest: false,
-  });
-}
+`);

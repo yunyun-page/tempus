@@ -1,4 +1,4 @@
-import { ShaderMaterial, type IUniform } from 'three';
+import { joinGlsl } from './gl';
 import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
 
 /**
@@ -9,6 +9,14 @@ import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
  * to hide 8-bit banding in dark skies.
  */
 export const SKY_VERTEX_SHADER = /* glsl */ `
+attribute vec3 position;
+attribute vec2 uv;
+
+uniform mat4 modelMatrix;
+uniform mat4 viewMatrix;
+uniform mat4 projectionMatrix;
+uniform vec3 cameraPosition;
+
 varying vec2 vUv;
 varying vec3 vWorldDirection;
 
@@ -20,7 +28,8 @@ void main() {
 }
 `;
 
-export const SKY_FRAGMENT_SHADER = /* glsl */ `
+export const SKY_FRAGMENT_SHADER = joinGlsl(
+  /* glsl */ `
 varying vec2 vUv;
 varying vec3 vWorldDirection;
 
@@ -46,11 +55,10 @@ uniform float uDust;
 uniform float uRainbow;
 uniform float uHeatHaze;
 uniform float uOvercast;
-
-${NOISE_GLSL}
-
-${MOUSE_DISPLACE_GLSL}
-
+`,
+  NOISE_GLSL,
+  MOUSE_DISPLACE_GLSL,
+  /* glsl */ `
 float hash31(vec3 p) {
   p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
   p *= 17.0;
@@ -269,44 +277,6 @@ void main() {
   float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   col += (ign - 0.5) / 240.0;
 
-  gl_FragColor = vec4(col, 1.0);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  gl_FragColor = vec4(linearToSrgb(col), 1.0);
 }
-`;
-
-export function createSkyMaterial(shared: Record<string, IUniform>): ShaderMaterial {
-  return new ShaderMaterial({
-    vertexShader: SKY_VERTEX_SHADER,
-    fragmentShader: SKY_FRAGMENT_SHADER,
-    uniforms: {
-      uTime: shared.uTime,
-      uResolution: shared.uResolution,
-      uSunDirection: shared.uSunDirection,
-      uMoonDirection: shared.uMoonDirection,
-      uMoonPhase: shared.uMoonPhase,
-      uMoonAltitude: shared.uMoonAltitude,
-      uSunAltitude: shared.uSunAltitude,
-      uPalette0: shared.uPalette0,
-      uPalette1: shared.uPalette1,
-      uPalette2: shared.uPalette2,
-      uPalette3: shared.uPalette3,
-      uCloudCover: shared.uCloudCover,
-      uFlash: shared.uFlash,
-      uFlashPos: shared.uFlashPos,
-      uMist: shared.uMist,
-      uStormDark: shared.uStormDark,
-      uWhiteout: shared.uWhiteout,
-      uAurora: shared.uAurora,
-      uDust: shared.uDust,
-      uRainbow: shared.uRainbow,
-      uHeatHaze: shared.uHeatHaze,
-      uOvercast: shared.uOvercast,
-      uMouseUv: shared.uMouseUv,
-      uMouseVel: shared.uMouseVel,
-      uMouseSpeed: shared.uMouseSpeed,
-    },
-    depthWrite: false,
-    depthTest: false,
-  });
-}
+`);

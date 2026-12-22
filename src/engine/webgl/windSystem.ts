@@ -1,4 +1,4 @@
-import { Vector2 } from 'three';
+import { Vec2 } from './math';
 
 /**
  * Central wind controller shared by every weather layer. The target wind
@@ -14,8 +14,8 @@ export interface WindFrame {
   gust: number;
   /** smoothed * (1 + gust * 0.9) — the instantaneous felt wind. */
   effectiveSpeed: number;
-  /** Accumulated wind offset in shader UV units (shared Vector2). */
-  windOffset: Vector2;
+  /** Accumulated wind offset in shader UV units (shared Vec2). */
+  windOffset: Vec2;
   /** Accumulated cloud domain-warp clock. */
   warpClock: number;
   /** Accumulated rain fall clock (gust-weighted). */
@@ -33,7 +33,7 @@ function clamp01(v: number): number {
 }
 
 export class WindSystem {
-  public readonly windOffset = new Vector2(0, 0);
+  public readonly windOffset = new Vec2(0, 0);
   public warpClock = 0;
   public rainClock = 0;
   public snowFallClock = 0;
@@ -42,7 +42,22 @@ export class WindSystem {
   private smoothedSpeed = 0;
   private gustValue = 0;
   private gustClock = 0;
-  private gustPhases = [Math.random() * Math.PI * 2, Math.random() * Math.PI * 2, Math.random() * Math.PI * 2];
+  private gustPhases = [
+    Math.random() * Math.PI * 2,
+    Math.random() * Math.PI * 2,
+    Math.random() * Math.PI * 2,
+  ];
+  private readonly frame: WindFrame = {
+    smoothedSpeed: 0,
+    gust: 0,
+    effectiveSpeed: 0,
+    windOffset: this.windOffset,
+    warpClock: 0,
+    rainClock: 0,
+    snowFallClock: 0,
+    fogClock: 0,
+    visualSpeed: 0,
+  };
 
   public update(dtRaw: number, targetWindSpeedMs: number, windDirectionDeg: number): WindFrame {
     const dt = Math.min(0.05, Math.max(0, dtRaw));
@@ -84,16 +99,14 @@ export class WindSystem {
     this.snowFallClock += dt * (1 - clamp01(effectiveSpeed / 18) * 0.3);
     this.fogClock += dt * (1 + effectiveSpeed * 0.05);
 
-    return {
-      smoothedSpeed: this.smoothedSpeed,
-      gust: this.gustValue,
-      effectiveSpeed,
-      windOffset: this.windOffset,
-      warpClock: this.warpClock,
-      rainClock: this.rainClock,
-      snowFallClock: this.snowFallClock,
-      fogClock: this.fogClock,
-      visualSpeed,
-    };
+    this.frame.smoothedSpeed = this.smoothedSpeed;
+    this.frame.gust = this.gustValue;
+    this.frame.effectiveSpeed = effectiveSpeed;
+    this.frame.warpClock = this.warpClock;
+    this.frame.rainClock = this.rainClock;
+    this.frame.snowFallClock = this.snowFallClock;
+    this.frame.fogClock = this.fogClock;
+    this.frame.visualSpeed = visualSpeed;
+    return this.frame;
   }
 }
