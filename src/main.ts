@@ -228,6 +228,7 @@ function bootstrap(): void {
       void selectMyLocation();
     },
     onClose: () => {
+      hudDirty = true;
       scheduleIdle();
     },
   });
@@ -738,6 +739,14 @@ function bootstrap(): void {
   let hudDirty = true;
 
   const frame = (ts: number) => {
+    if (globeModal.openState) {
+      lastTs = ts;
+      if (!disposed) {
+        rafId = requestAnimationFrame(frame);
+      }
+      return;
+    }
+
     const rawDt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
     lastTs = ts;
 
