@@ -26,6 +26,12 @@ export interface HudUpdateInput {
 
 const STOP_LABELS = ['0%', '33%', '67%', '100%'] as const;
 
+interface SwatchDomRef {
+  btn: HTMLButtonElement;
+  dot: HTMLSpanElement;
+  hexEl: HTMLSpanElement;
+}
+
 export class HudController {
   private lastTone: 'light' | 'dark' | null = null;
   private lastHexKey = '';
@@ -35,6 +41,7 @@ export class HudController {
   private lastLang: Lang = 'ko';
   private copyTimers = new WeakMap<HTMLButtonElement, number>();
   private elCache = new Map<string, HTMLElement | null>();
+  private swatchRefs: SwatchDomRef[] = [];
 
   constructor() {
     // Click-to-copy for the live HEX swatches (one delegated listener).
@@ -178,16 +185,7 @@ export class HudController {
       this.lastHexKey = hexKey;
       const swatchBox = this.el('hud-swatches');
       if (swatchBox) {
-        swatchBox.innerHTML = input.sky.hexStops
-          .map(
-            (hex, i) => `
-            <button type="button" class="swatch-chip font-mono text-[11px] ui-ink-sub" data-hex="${hex}" title="${STOP_LABELS[i]}" aria-label="${hex}">
-              <span class="swatch-dot" style="background: ${hex};"></span>
-              <span class="swatch-hex">${hex}</span>
-            </button>
-          `,
-          )
-          .join('');
+        this.syncSwatches(swatchBox, input.sky.hexStops);
       }
     }
 
@@ -259,6 +257,44 @@ export class HudController {
       .join('');
   }
 
+  private ensureSwatchesMounted(swatchBox: HTMLElement): void {
+    if (this.swatchRefs.length === STOP_LABELS.length) return;
+    const buttons: HTMLButtonElement[] = [];
+    this.swatchRefs = STOP_LABELS.map((stopLabel) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch-chip font-mono text-[11px] ui-ink-sub';
+      btn.title = stopLabel;
+
+      const dot = document.createElement('span');
+      dot.className = 'swatch-dot';
+
+      const hexEl = document.createElement('span');
+      hexEl.className = 'swatch-hex';
+
+      btn.replaceChildren(dot, hexEl);
+      buttons.push(btn);
+      return { btn, dot, hexEl };
+    });
+    swatchBox.replaceChildren(...buttons);
+  }
+
+  private syncSwatches(swatchBox: HTMLElement, hexStops: readonly string[]): void {
+    this.ensureSwatchesMounted(swatchBox);
+    for (let i = 0; i < this.swatchRefs.length; i += 1) {
+      const ref = this.swatchRefs[i];
+      const hex = hexStops[i];
+      if (!hex) continue;
+      ref.btn.dataset.hex = hex;
+      ref.btn.title = STOP_LABELS[i];
+      ref.btn.setAttribute('aria-label', hex);
+      ref.dot.style.background = hex;
+      if (ref.btn.dataset.copied !== 'true') {
+        ref.hexEl.textContent = hex;
+      }
+    }
+  }
+
   /** Copy a swatch HEX to the clipboard; briefly swap its label to "Copied". */
   private copySwatch(btn: HTMLButtonElement): void {
     const hex = btn.dataset.hex;
@@ -272,14 +308,15 @@ export class HudController {
     }
     void writePromise
       .then(() => {
-        const label = btn.querySelector('.swatch-hex');
+        const label =
+          this.swatchRefs.find((ref) => ref.btn === btn)?.hexEl ?? btn.querySelector('.swatch-hex');
         if (label) label.textContent = I18N[this.lastLang].copiedLabel;
         btn.dataset.copied = 'true';
         announceStatus(I18N[this.lastLang].swatchCopiedAnnouncement(hex), { force: true });
         const prevTimer = this.copyTimers.get(btn);
         if (prevTimer !== undefined) window.clearTimeout(prevTimer);
         const timer = window.setTimeout(() => {
-          if (label) label.textContent = hex;
+          if (label) label.textContent = btn.dataset.hex ?? hex;
           delete btn.dataset.copied;
           this.copyTimers.delete(btn);
         }, 1200);

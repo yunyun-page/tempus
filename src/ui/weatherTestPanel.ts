@@ -173,7 +173,17 @@ export class WeatherTestPanel {
   }
 
   public toggle(forceOpen?: boolean): void {
-    this.isOpen = typeof forceOpen === 'boolean' ? forceOpen : !this.isOpen;
+    const wasOpen = this.isOpen;
+    const nextOpen = typeof forceOpen === 'boolean' ? forceOpen : !this.isOpen;
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    const hadFocusInside =
+      wasOpen &&
+      !nextOpen &&
+      activeEl !== null &&
+      typeof this.container.contains === 'function' &&
+      this.container.contains(activeEl);
+
+    this.isOpen = nextOpen;
     this.container.classList.toggle('hidden', !this.isOpen);
     this.toggleBtn.setAttribute('aria-expanded', String(this.isOpen));
     if (this.isOpen) {
@@ -181,6 +191,8 @@ export class WeatherTestPanel {
         this.mount();
       }
       this.sync();
+    } else if (hadFocusInside) {
+      this.toggleBtn.focus({ preventScroll: true });
     }
   }
 

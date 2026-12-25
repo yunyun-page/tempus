@@ -6,17 +6,40 @@ import { I18N } from '../i18n';
 import { HudController, type HudUpdateInput } from '../hud';
 
 class FakeElement {
+  tagName: string;
+  type = '';
+  title = '';
   style: Record<string, string> = {};
   dataset: Record<string, string> = {};
   attrs: Record<string, string> = {};
   className = '';
   textContent = '';
-  innerHTML = '';
+  private _innerHTML = '';
+  innerHTMLSetCount = 0;
   children: unknown[] = [];
   listeners: Record<string, Array<(e: unknown) => void>> = {};
+  private onFocus?: (el: FakeElement) => void;
   classList = {
     toggle: (_cls: string, _force?: boolean) => {},
   };
+
+  constructor(tagName = 'div', onFocus?: (el: FakeElement) => void) {
+    this.tagName = tagName.toLowerCase();
+    this.onFocus = onFocus;
+  }
+
+  get innerHTML(): string {
+    return this._innerHTML;
+  }
+
+  set innerHTML(value: string) {
+    this.innerHTMLSetCount += 1;
+    this._innerHTML = value;
+  }
+
+  focus(): void {
+    this.onFocus?.(this);
+  }
 
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value;
@@ -31,7 +54,17 @@ class FakeElement {
     for (const fn of this.listeners.click ?? []) fn({ target });
   }
 
-  querySelector(_sel: string): FakeElement | null {
+  querySelector(sel: string): FakeElement | null {
+    if (sel.startsWith('.')) {
+      const cls = sel.slice(1);
+      for (const child of this.children) {
+        if (child instanceof FakeElement) {
+          if (child.className.split(/\s+/).includes(cls)) return child;
+          const nested = child.querySelector(sel);
+          if (nested) return nested;
+        }
+      }
+    }
     return null;
   }
 
@@ -60,20 +93,30 @@ const SEOUL: LocationInfo = {
 
 function installFakeDocument() {
   const elements = new Map<string, FakeElement>();
-  const getElementById = vi.fn((id: string): FakeElement | null => {
-    if (!elements.has(id)) elements.set(id, new FakeElement());
-    return elements.get(id) ?? null;
-  });
-
+  const fakeBody = { dataset: {} as Record<string, string> };
   const fakeDocument = {
     documentElement: { lang: '' },
-    body: { dataset: {} as Record<string, string> },
+    body: fakeBody,
+    activeElement: fakeBody as unknown,
     title: '',
-    getElementById,
-    createElement: () => new FakeElement(),
+    getElementById: vi.fn((id: string): FakeElement | null => {
+      if (!elements.has(id)) {
+        elements.set(
+          id,
+          new FakeElement('div', (el) => {
+            fakeDocument.activeElement = el;
+          }),
+        );
+      }
+      return elements.get(id) ?? null;
+    }),
+    createElement: (tagName = 'div') =>
+      new FakeElement(tagName, (el) => {
+        fakeDocument.activeElement = el;
+      }),
   };
   vi.stubGlobal('document', fakeDocument);
-  return { elements, getElementById, fakeDocument };
+  return { elements, getElementById: fakeDocument.getElementById, fakeDocument };
 }
 
 function makeInput(): HudUpdateInput {
@@ -127,10 +170,19 @@ describe('HudController', () => {
     expect(gridHtml).not.toContain('<span');
     expect(gridHtml).not.toContain('강수');
 
-    // Swatches are click-to-copy buttons carrying their HEX value.
-    const swatchesHtml = elements.get('hud-swatches')?.innerHTML ?? '';
-    expect(swatchesHtml).toContain('<button');
-    expect(swatchesHtml).toContain('data-hex="#');
+    // Swatches are click-to-copy buttons carrying their HEX value, mounted without innerHTML.
+    const swatchBox = elements.get('hud-swatches');
+    expect(swatchBox?.innerHTMLSetCount).toBe(0);
+    const swatchButtons = (swatchBox?.children ?? []) as FakeElement[];
+    expect(swatchButtons).toHaveLength(4);
+    swatchButtons.forEach((btn, i) => {
+      expect(btn.tagName).toBe('button');
+      expect(btn.type).toBe('button');
+      expect(btn.dataset.hex).toBe(input.sky.hexStops[i]);
+      expect(btn.attrs['aria-label']).toBe(input.sky.hexStops[i]);
+      expect(btn.querySelector('.swatch-dot')?.style.background).toBe(input.sky.hexStops[i]);
+      expect(btn.querySelector('.swatch-hex')?.textContent).toBe(input.sky.hexStops[i]);
+    });
 
     // Second update reuses the cache instead of re-scanning the DOM.
     const clockLookupsBefore = getElementById.mock.calls.filter(
@@ -364,5 +416,97 @@ describe('HudController', () => {
     expect(fakeDocument.documentElement.lang).toBe('en');
     expect(fakeDocument.title).toBe(I18N.en.docTitle);
     expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(I18N.en.weatherGridLabel);
+  });
+
+  it('mounts #hud-swatches once, updates in place across hexStops changes, and keeps focus on the active swatch', () => {
+    const { elements, fakeDocument } = installFakeDocument();
+    const hud = new HudController();
+    const base = makeInput();
+
+    const noonSky = interpolateSky(12);
+    const sunsetSky = interpolateSky(18.4);
+    const nightSky = interpolateSky(23.5);
+
+    hud.update({ ...base, sky: noonSky });
+    const swatchBox = elements.get('hud-swatches')!;
+    const initialButtons = [...(swatchBox.children as FakeElement[])];
+    expect(initialButtons).toHaveLength(4);
+    expect(swatchBox.innerHTMLSetCount).toBe(0);
+
+    // Focus the second swatch button before sky updates
+    initialButtons[1].focus();
+    expect(fakeDocument.activeElement).toBe(initialButtons[1]);
+
+    // Subsequent updates with different hexStops preserve exact button identities and focus
+    hud.update({ ...base, sky: sunsetSky });
+    expect(swatchBox.innerHTMLSetCount).toBe(0);
+    expect(swatchBox.children).toHaveLength(4);
+    initialButtons.forEach((btn, i) => {
+      expect(swatchBox.children[i]).toBe(btn);
+      expect(btn.dataset.hex).toBe(sunsetSky.hexStops[i]);
+      expect(btn.attrs['aria-label']).toBe(sunsetSky.hexStops[i]);
+      expect(btn.title).toBe(['0%', '33%', '67%', '100%'][i]);
+      expect(btn.querySelector('.swatch-dot')?.style.background).toBe(sunsetSky.hexStops[i]);
+      expect(btn.querySelector('.swatch-hex')?.textContent).toBe(sunsetSky.hexStops[i]);
+    });
+    expect(fakeDocument.activeElement).toBe(initialButtons[1]);
+
+    hud.update({ ...base, sky: nightSky });
+    expect(swatchBox.innerHTMLSetCount).toBe(0);
+    initialButtons.forEach((btn, i) => {
+      expect(swatchBox.children[i]).toBe(btn);
+      expect(btn.dataset.hex).toBe(nightSky.hexStops[i]);
+      expect(btn.querySelector('.swatch-hex')?.textContent).toBe(nightSky.hexStops[i]);
+    });
+    expect(fakeDocument.activeElement).toBe(initialButtons[1]);
+  });
+
+  it('preserves active copied label during live hexStops updates and restores the latest HEX when the timer completes', async () => {
+    const { elements } = installFakeDocument();
+    const hud = new HudController();
+    const base = makeInput();
+
+    const firstSky = interpolateSky(12);
+    const secondSky = interpolateSky(18.4);
+
+    let scheduledCallback: (() => void) | null = null;
+    vi.stubGlobal('window', {
+      setTimeout: vi.fn((cb: () => void) => {
+        scheduledCallback = cb;
+        return 42;
+      }),
+      clearTimeout: vi.fn(),
+    });
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: vi.fn(() => Promise.resolve()) },
+    });
+
+    hud.update({ ...base, sky: firstSky });
+    const swatchBox = elements.get('hud-swatches')!;
+    const btn = swatchBox.children[0] as FakeElement;
+    const dot = btn.querySelector('.swatch-dot')!;
+    const hexEl = btn.querySelector('.swatch-hex')!;
+
+    // Trigger copy on the first swatch button
+    swatchBox.dispatchClick({ closest: () => btn });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(btn.dataset.copied).toBe('true');
+    expect(hexEl.textContent).toBe(I18N.ko.copiedLabel);
+
+    // Live sky update arrives while the 1200ms copied feedback is active
+    hud.update({ ...base, sky: secondSky });
+    expect(btn.dataset.copied).toBe('true');
+    expect(btn.dataset.hex).toBe(secondSky.hexStops[0]);
+    expect(btn.attrs['aria-label']).toBe(secondSky.hexStops[0]);
+    expect(dot.style.background).toBe(secondSky.hexStops[0]);
+    expect(hexEl.textContent).toBe(I18N.ko.copiedLabel);
+
+    // When the 1200ms timer completes, label restores to the latest dataset.hex
+    expect(scheduledCallback).not.toBeNull();
+    scheduledCallback!();
+    expect(btn.dataset.copied).toBeUndefined();
+    expect(hexEl.textContent).toBe(secondSky.hexStops[0]);
   });
 });
