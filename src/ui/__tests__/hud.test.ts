@@ -6,6 +6,9 @@ import { I18N } from '../i18n';
 import { HudController, type HudUpdateInput } from '../hud';
 
 class FakeElement {
+  tagName: string;
+  type = '';
+  title = '';
   style: Record<string, string> = {};
   dataset: Record<string, string> = {};
   attrs: Record<string, string> = {};
@@ -17,6 +20,10 @@ class FakeElement {
   classList = {
     toggle: (_cls: string, _force?: boolean) => {},
   };
+
+  constructor(tagName = 'div') {
+    this.tagName = tagName.toUpperCase();
+  }
 
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value;
@@ -31,7 +38,17 @@ class FakeElement {
     for (const fn of this.listeners.click ?? []) fn({ target });
   }
 
-  querySelector(_sel: string): FakeElement | null {
+  querySelector(sel: string): FakeElement | null {
+    if (sel.startsWith('.')) {
+      const cls = sel.slice(1);
+      for (const child of this.children) {
+        if (child instanceof FakeElement) {
+          if (child.className.split(/\s+/).includes(cls)) return child;
+          const nested = child.querySelector(sel);
+          if (nested) return nested;
+        }
+      }
+    }
     return null;
   }
 
@@ -65,15 +82,16 @@ function installFakeDocument() {
     return elements.get(id) ?? null;
   });
 
+  const createElement = vi.fn((tag: string) => new FakeElement(tag));
   const fakeDocument = {
     documentElement: { lang: '' },
     body: { dataset: {} as Record<string, string> },
     title: '',
     getElementById,
-    createElement: () => new FakeElement(),
+    createElement,
   };
   vi.stubGlobal('document', fakeDocument);
-  return { elements, getElementById, fakeDocument };
+  return { elements, getElementById, createElement, fakeDocument };
 }
 
 function makeInput(): HudUpdateInput {
@@ -127,10 +145,19 @@ describe('HudController', () => {
     expect(gridHtml).not.toContain('<span');
     expect(gridHtml).not.toContain('강수');
 
-    // Swatches are click-to-copy buttons carrying their HEX value.
-    const swatchesHtml = elements.get('hud-swatches')?.innerHTML ?? '';
-    expect(swatchesHtml).toContain('<button');
-    expect(swatchesHtml).toContain('data-hex="#');
+    // Swatches are mounted click-to-copy buttons carrying their HEX value.
+    const swatchButtons = (elements.get('hud-swatches')?.children ?? []) as FakeElement[];
+    expect(swatchButtons).toHaveLength(input.sky.hexStops.length);
+    for (let i = 0; i < input.sky.hexStops.length; i += 1) {
+      const btn = swatchButtons[i];
+      const hex = input.sky.hexStops[i];
+      expect(btn.tagName).toBe('BUTTON');
+      expect(btn.type).toBe('button');
+      expect(btn.dataset.hex).toBe(hex);
+      expect(btn.attrs['aria-label']).toBe(hex);
+      expect(btn.querySelector('.swatch-dot')?.style.background).toBe(hex);
+      expect(btn.querySelector('.swatch-hex')?.textContent).toBe(hex);
+    }
 
     // Second update reuses the cache instead of re-scanning the DOM.
     const clockLookupsBefore = getElementById.mock.calls.filter(
@@ -364,5 +391,187 @@ describe('HudController', () => {
     expect(fakeDocument.documentElement.lang).toBe('en');
     expect(fakeDocument.title).toBe(I18N.en.docTitle);
     expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(I18N.en.weatherGridLabel);
+  });
+
+  it('reuses mounted swatch buttons and patches only changed stops in place', () => {
+    const { elements, createElement } = installFakeDocument();
+    const hud = new HudController();
+    const base = makeInput();
+    const skyA = {
+      ...base.sky,
+      hexStops: ['#111111', '#222222', '#333333', '#444444'] as [string, string, string, string],
+    };
+    const skyB = {
+      ...base.sky,
+      hexStops: ['#111111', '#222299', '#333333', '#444499'] as [string, string, string, string],
+    };
+
+    hud.update({ ...base, sky: skyA });
+    const swatchBox = elements.get('hud-swatches')!;
+    const initialButtons = [...swatchBox.children] as FakeElement[];
+    const initialCreateCount = createElement.mock.calls.length;
+    const replaceSpy = vi.spyOn(swatchBox, 'replaceChildren');
+    const unchangedSetAttrSpy = vi.spyOn(initialButtons[0], 'setAttribute');
+
+    hud.update({ ...base, sky: skyB });
+
+    // Button identity is preserved and no elements are recreated or remounted.
+    expect(swatchBox.children).toHaveLength(4);
+    for (let i = 0; i < 4; i += 1) {
+      expect(swatchBox.children[i]).toBe(initialButtons[i]);
+    }
+    expect(createElement.mock.calls.length).toBe(initialCreateCount);
+    expect(replaceSpy).not.toHaveBeenCalled();
+    expect(unchangedSetAttrSpy).not.toHaveBeenCalled();
+
+    // Changed stops were patched in place.
+    expect(initialButtons[1].dataset.hex).toBe('#222299');
+    expect(initialButtons[1].attrs['aria-label']).toBe('#222299');
+    expect(initialButtons[1].querySelector('.swatch-dot')?.style.background).toBe('#222299');
+    expect(initialButtons[1].querySelector('.swatch-hex')?.textContent).toBe('#222299');
+
+    expect(initialButtons[3].dataset.hex).toBe('#444499');
+    expect(initialButtons[3].attrs['aria-label']).toBe('#444499');
+    expect(initialButtons[3].querySelector('.swatch-dot')?.style.background).toBe('#444499');
+    expect(initialButtons[3].querySelector('.swatch-hex')?.textContent).toBe('#444499');
+  });
+
+  it('preserves copied label during in-place swatch updates and restores updated hex after timeout', async () => {
+    const { elements } = installFakeDocument();
+    const hud = new HudController();
+    const base = makeInput();
+    const skyA = {
+      ...base.sky,
+      hexStops: ['#111111', '#222222', '#333333', '#444444'] as [string, string, string, string],
+    };
+    const skyB = {
+      ...base.sky,
+      hexStops: ['#aa0000', '#222222', '#333333', '#444444'] as [string, string, string, string],
+    };
+
+    hud.update({ ...base, sky: skyA });
+    const swatches = elements.get('hud-swatches')!;
+    const firstBtn = swatches.children[0] as FakeElement;
+    const firstLabel = firstBtn.querySelector('.swatch-hex')!;
+
+    let scheduledCallback: (() => void) | null = null;
+    vi.stubGlobal('window', {
+      setTimeout: vi.fn((cb: () => void) => {
+        scheduledCallback = cb;
+        return 1;
+      }),
+      clearTimeout: vi.fn(),
+    });
+    vi.stubGlobal('navigator', {
+      clipboard: { writeText: vi.fn(() => Promise.resolve()) },
+    });
+
+    swatches.dispatchClick({ closest: () => firstBtn });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(firstBtn.dataset.copied).toBe('true');
+    expect(firstLabel.textContent).toBe(I18N.ko.copiedLabel);
+
+    // Update hexStops while copied feedback is active.
+    hud.update({ ...base, sky: skyB });
+    expect(firstBtn.dataset.hex).toBe('#aa0000');
+    expect(firstBtn.attrs['aria-label']).toBe('#aa0000');
+    expect(firstBtn.querySelector('.swatch-dot')?.style.background).toBe('#aa0000');
+    expect(firstLabel.textContent).toBe(I18N.ko.copiedLabel);
+
+    // Timeout ends: label restores to the latest dataset.hex, not the stale hex.
+    expect(scheduledCallback).not.toBeNull();
+    scheduledCallback!();
+    expect(firstBtn.dataset.copied).toBeUndefined();
+    expect(firstLabel.textContent).toBe('#aa0000');
+  });
+
+  it('performs zero redundant DOM writes on repeated steady-state updates', () => {
+    const { elements, fakeDocument } = installFakeDocument();
+    const hud = new HudController();
+    const input = makeInput();
+
+    // First update primes the DOM and caches.
+    hud.update(input);
+
+    let writes = 0;
+    const countPropertyWrites = <T extends object, K extends keyof T>(obj: T, key: K) => {
+      let current = obj[key];
+      Object.defineProperty(obj, key, {
+        configurable: true,
+        get: () => current,
+        set: (value: T[K]) => {
+          writes += 1;
+          current = value;
+        },
+      });
+    };
+
+    countPropertyWrites(fakeDocument.documentElement, 'lang');
+    countPropertyWrites(fakeDocument, 'title');
+    countPropertyWrites(elements.get('sky-gradient')!.style, 'background');
+    countPropertyWrites(elements.get('weather-test-toggle')!.dataset, 'active');
+    countPropertyWrites(elements.get('live-pulse-bars')!.dataset, 'tone');
+    countPropertyWrites(elements.get('lang-ko-btn')!.dataset, 'active');
+    countPropertyWrites(elements.get('lang-en-btn')!.dataset, 'active');
+    countPropertyWrites(elements.get('hud-sync-label')!, 'textContent');
+    countPropertyWrites(elements.get('hud-sync-label')!.dataset, 'state');
+
+    const koAttrSpy = vi.spyOn(elements.get('lang-ko-btn')!, 'setAttribute');
+    const enAttrSpy = vi.spyOn(elements.get('lang-en-btn')!, 'setAttribute');
+    const badgeToggleSpy = vi.spyOn(elements.get('hud-test-badge')!.classList, 'toggle');
+    const swatchReplaceSpy = vi.spyOn(elements.get('hud-swatches')!, 'replaceChildren');
+
+    // Repeat identical steady-state updates.
+    hud.update(input);
+    hud.update(input);
+    hud.update(input);
+
+    expect(writes).toBe(0);
+    expect(koAttrSpy).not.toHaveBeenCalled();
+    expect(enAttrSpy).not.toHaveBeenCalled();
+    expect(badgeToggleSpy).not.toHaveBeenCalled();
+    expect(swatchReplaceSpy).not.toHaveBeenCalled();
+  });
+
+  it('skips #sky-gradient writes while skyCanvasReady is true and repaints immediately when false', () => {
+    const { elements } = installFakeDocument();
+    const hud = new HudController();
+    const base = makeInput();
+    const skyNoon = interpolateSky(12);
+    const skySunset = interpolateSky(18.5);
+    const skyNight = interpolateSky(23);
+
+    // Initial paint before WebGL is ready.
+    hud.update({ ...base, sky: skyNoon, skyCanvasReady: false });
+    const gradEl = elements.get('sky-gradient')!;
+    expect(gradEl.style.background).toBe(skyNoon.gradientCss);
+
+    let bgWrites = 0;
+    let currentBg = gradEl.style.background;
+    Object.defineProperty(gradEl.style, 'background', {
+      configurable: true,
+      get: () => currentBg,
+      set: (value: string) => {
+        bgWrites += 1;
+        currentBg = value;
+      },
+    });
+
+    // Once WebGL canvas is ready and opaque, gradient writes are skipped.
+    hud.update({ ...base, sky: skySunset, skyCanvasReady: true });
+    hud.update({ ...base, sky: skyNight, skyCanvasReady: true });
+    expect(bgWrites).toBe(0);
+    expect(gradEl.style.background).toBe(skyNoon.gradientCss);
+
+    // Simulating webglcontextlost (skyCanvasReady -> false) immediately paints the current gradient.
+    hud.update({ ...base, sky: skyNight, skyCanvasReady: false });
+    expect(bgWrites).toBe(1);
+    expect(gradEl.style.background).toBe(skyNight.gradientCss);
+
+    // Subsequent frame with the same gradient does not rewrite it.
+    hud.update({ ...base, sky: skyNight, skyCanvasReady: false });
+    expect(bgWrites).toBe(1);
   });
 });
