@@ -130,6 +130,10 @@ interface PanelDomRefs {
   timeSectionLabel: HTMLElement;
   cloudSectionLabel: HTMLElement;
   tempSectionLabel: HTMLElement;
+  conditionSectionLabel: HTMLElement;
+  intensitySectionLabel: HTMLElement;
+  windSectionLabel: HTMLElement;
+  specialSectionLabel: HTMLElement;
   timeSlider: HTMLInputElement;
   timeLabel: HTMLElement;
   cloudSlider: HTMLInputElement;
@@ -207,7 +211,6 @@ export class WeatherTestPanel {
   }
 
   private mount(): void {
-    const pack = I18N[this.lang];
     const timeSliderValue = Math.round((((this.override?.timeHour ?? 12.07) % 24) + 24) % 24 * 60);
     const cloudSliderValue = Math.round(this.override?.cloudCover ?? 60);
     const tempSliderValue = Math.round(this.override?.temperatureC ?? 20);
@@ -358,28 +361,28 @@ export class WeatherTestPanel {
       </fieldset>
 
       <fieldset class="mt-3">
-        <legend class="sr-only">${pack.conditionSectionLabel}</legend>
+        <legend class="sr-only" data-section-label="condition"></legend>
         <div class="grid grid-cols-3 gap-1.5">
           ${conditionButtons}
         </div>
       </fieldset>
 
       <fieldset class="test-intensity-row mt-3 pt-3" data-disabled="false">
-        <legend class="sr-only">${pack.intensitySectionLabel}</legend>
+        <legend class="sr-only" data-section-label="intensity"></legend>
         <div class="flex items-center gap-1.5">
           ${intensityButtons}
         </div>
       </fieldset>
 
       <fieldset class="test-intensity-row mt-3 pt-3">
-        <legend class="sr-only">${pack.windSectionLabel}</legend>
+        <legend class="sr-only" data-section-label="wind"></legend>
         <div class="grid grid-cols-4 gap-1.5">
           ${windButtons}
         </div>
       </fieldset>
 
       <fieldset class="test-intensity-row mt-3 pt-3">
-        <legend class="sr-only">${pack.specialSectionLabel}</legend>
+        <legend class="sr-only" data-section-label="special"></legend>
         <div class="grid grid-cols-3 gap-1.5">
           ${specialButtons}
           <button
@@ -406,6 +409,10 @@ export class WeatherTestPanel {
     const timeSectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="time"]')!;
     const cloudSectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="cloud"]')!;
     const tempSectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="temp"]')!;
+    const conditionSectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="condition"]')!;
+    const intensitySectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="intensity"]')!;
+    const windSectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="wind"]')!;
+    const specialSectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="special"]')!;
     const timeSlider = this.container.querySelector<HTMLInputElement>('#weather-test-time-slider')!;
     const timeLabel = this.container.querySelector<HTMLElement>('#weather-test-time-label')!;
     const cloudSlider = this.container.querySelector<HTMLInputElement>('#weather-test-cloud-slider')!;
@@ -428,6 +435,10 @@ export class WeatherTestPanel {
       timeSectionLabel,
       cloudSectionLabel,
       tempSectionLabel,
+      conditionSectionLabel,
+      intensitySectionLabel,
+      windSectionLabel,
+      specialSectionLabel,
       timeSlider,
       timeLabel,
       cloudSlider,
@@ -588,6 +599,10 @@ export class WeatherTestPanel {
     refs.timeSectionLabel.textContent = pack.timeSectionLabel;
     refs.cloudSectionLabel.textContent = pack.cloudSectionLabel;
     refs.tempSectionLabel.textContent = pack.tempSectionLabel;
+    refs.conditionSectionLabel.textContent = pack.conditionSectionLabel;
+    refs.intensitySectionLabel.textContent = pack.intensitySectionLabel;
+    refs.windSectionLabel.textContent = pack.windSectionLabel;
+    refs.specialSectionLabel.textContent = pack.specialSectionLabel;
     refs.timeSlider.setAttribute('aria-label', pack.timeSectionLabel);
     refs.cloudSlider.setAttribute('aria-label', pack.cloudSectionLabel);
     refs.tempSlider.setAttribute('aria-label', pack.tempSectionLabel);

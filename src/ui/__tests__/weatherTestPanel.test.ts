@@ -293,13 +293,79 @@ describe('WeatherTestPanel', () => {
       expect(html).toContain(`<legend class="test-section-label" data-section-label="time">`);
       expect(html).toContain(`<legend class="test-section-label" data-section-label="cloud">`);
       expect(html).toContain(`<legend class="test-section-label" data-section-label="temp">`);
-      expect(html).toContain(`<legend class="sr-only">${pack.conditionSectionLabel}</legend>`);
-      expect(html).toContain(`<legend class="sr-only">${pack.intensitySectionLabel}</legend>`);
-      expect(html).toContain(`<legend class="sr-only">${pack.windSectionLabel}</legend>`);
-      expect(html).toContain(`<legend class="sr-only">${pack.specialSectionLabel}</legend>`);
+      expect(html).toContain(`<legend class="sr-only" data-section-label="condition">`);
+      expect(html).toContain(`<legend class="sr-only" data-section-label="intensity">`);
+      expect(html).toContain(`<legend class="sr-only" data-section-label="wind">`);
+      expect(html).toContain(`<legend class="sr-only" data-section-label="special">`);
       expect(html).not.toContain('<div class="test-section-label">');
+
+      expect(container.querySelector('[data-section-label="time"]')!.textContent).toBe(
+        pack.timeSectionLabel,
+      );
+      expect(container.querySelector('[data-section-label="cloud"]')!.textContent).toBe(
+        pack.cloudSectionLabel,
+      );
+      expect(container.querySelector('[data-section-label="temp"]')!.textContent).toBe(
+        pack.tempSectionLabel,
+      );
+      expect(container.querySelector('[data-section-label="condition"]')!.textContent).toBe(
+        pack.conditionSectionLabel,
+      );
+      expect(container.querySelector('[data-section-label="intensity"]')!.textContent).toBe(
+        pack.intensitySectionLabel,
+      );
+      expect(container.querySelector('[data-section-label="wind"]')!.textContent).toBe(
+        pack.windSectionLabel,
+      );
+      expect(container.querySelector('[data-section-label="special"]')!.textContent).toBe(
+        pack.specialSectionLabel,
+      );
     },
   );
+
+  it('syncs all four sr-only legends across ko -> en, en -> ko, and close/reopen without remounting', () => {
+    const { panel, container } = createHarness();
+    panel.update('ko', null);
+    panel.toggle(true);
+
+    const conditionLegend = container.querySelector('[data-section-label="condition"]')!;
+    const intensityLegend = container.querySelector('[data-section-label="intensity"]')!;
+    const windLegend = container.querySelector('[data-section-label="wind"]')!;
+    const specialLegend = container.querySelector('[data-section-label="special"]')!;
+
+    const expectLegends = (lang: Lang) => {
+      expect(conditionLegend.textContent).toBe(I18N[lang].conditionSectionLabel);
+      expect(intensityLegend.textContent).toBe(I18N[lang].intensitySectionLabel);
+      expect(windLegend.textContent).toBe(I18N[lang].windSectionLabel);
+      expect(specialLegend.textContent).toBe(I18N[lang].specialSectionLabel);
+    };
+
+    expectLegends('ko');
+
+    // ko -> en while open
+    panel.update('en', null);
+    expect(container.innerHTMLSetCount).toBe(1);
+    expect(container.querySelector('[data-section-label="condition"]')).toBe(conditionLegend);
+    expectLegends('en');
+
+    // en -> ko while open
+    panel.update('ko', null);
+    expect(container.innerHTMLSetCount).toBe(1);
+    expectLegends('ko');
+
+    // close, switch ko -> en while closed, then reopen
+    panel.toggle(false);
+    panel.update('en', null);
+    panel.toggle(true);
+    expect(container.innerHTMLSetCount).toBe(1);
+    expectLegends('en');
+
+    // close and reopen stays localized
+    panel.toggle(false);
+    panel.toggle(true);
+    expect(container.innerHTMLSetCount).toBe(1);
+    expectLegends('en');
+  });
 
   it('updates visible labels and slider aria-labels in place on language switch', () => {
     const { panel, container } = createHarness();
