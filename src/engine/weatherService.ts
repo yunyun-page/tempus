@@ -18,6 +18,72 @@ export interface WmoMapping {
   label: { ko: string; en: string };
 }
 
+export const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
+export const WEATHER_CACHE_MAX_ENTRIES = 32;
+export const GEOLOCATION_MAX_AGE_MS = 5 * 60 * 1000;
+export const GPS_GRACE_WINDOW_MS = 1_500;
+
+interface CachedWeatherEntry {
+  snapshot: WeatherSnapshot;
+  cachedAt: number;
+}
+
+const weatherCache = new Map<string, CachedWeatherEntry>();
+const inFlightWeatherRequests = new Map<string, Promise<WeatherSnapshot>>();
+let weatherCacheGeneration = 0;
+
+function isValidCoordinates(lat: number, lon: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    Number.isFinite(lon) &&
+    lon >= -180 &&
+    lon <= 180
+  );
+}
+
+function weatherCacheKey(lat: number, lon: number): string {
+  return `${lat.toFixed(4)},${lon.toFixed(4)}`;
+}
+
+export function getCachedWeather(lat: number, lon: number): WeatherSnapshot | null {
+  if (!isValidCoordinates(lat, lon)) {
+    return null;
+  }
+  const key = weatherCacheKey(lat, lon);
+  const entry = weatherCache.get(key);
+  if (!entry) {
+    return null;
+  }
+  if (Date.now() - entry.cachedAt >= WEATHER_CACHE_TTL_MS) {
+    weatherCache.delete(key);
+    return null;
+  }
+  // Refresh LRU order on hit
+  weatherCache.delete(key);
+  weatherCache.set(key, entry);
+  return entry.snapshot;
+}
+
+export function clearWeatherCache(): void {
+  weatherCacheGeneration += 1;
+  weatherCache.clear();
+  inFlightWeatherRequests.clear();
+}
+
+function setCachedWeather(key: string, snapshot: WeatherSnapshot): void {
+  if (weatherCache.has(key)) {
+    weatherCache.delete(key);
+  } else if (weatherCache.size >= WEATHER_CACHE_MAX_ENTRIES) {
+    const oldestKey = weatherCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      weatherCache.delete(oldestKey);
+    }
+  }
+  weatherCache.set(key, { snapshot, cachedAt: Date.now() });
+}
+
 export interface WeatherSnapshot {
   condition: WeatherCondition;
   intensity: WeatherIntensity;
@@ -237,14 +303,14 @@ export async function requestPreciseGeolocation(): Promise<LocationInfo | null> 
   let { pos, denied } = await getCurrentPositionOnce({
     enableHighAccuracy: true,
     timeout: 30_000,
-    maximumAge: 0,
+    maximumAge: GEOLOCATION_MAX_AGE_MS,
   });
 
   if (!pos && !denied) {
     const fallback = await getCurrentPositionOnce({
       enableHighAccuracy: false,
       timeout: 10_000,
-      maximumAge: 0,
+      maximumAge: GEOLOCATION_MAX_AGE_MS,
     });
     pos = fallback.pos;
   }
@@ -302,6 +368,112 @@ export async function detectIpOrDefaultLocation(): Promise<LocationInfo> {
   return locationFromCity(DEFAULT_CITY, { source: 'default', isCurrentLocation: true });
 }
 
+export async function queryGeolocationPermissionState(): Promise<PermissionState | null> {
+  if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
+    return null;
+  }
+  try {
+    const status = await navigator.permissions.query({
+      name: 'geolocation' as PermissionName,
+    });
+    return status?.state ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export interface LocationDetectionHandlers {
+  shouldAllowIpFallback: boolean;
+  isStale: () => boolean;
+  onIpLocation: (loc: LocationInfo) => Promise<void>;
+  onGpsLocation: (loc: LocationInfo) => Promise<void>;
+  graceWindowMs?: number;
+  queryPermission?: () => Promise<PermissionState | null>;
+  detectIp?: () => Promise<LocationInfo>;
+  requestGps?: () => Promise<LocationInfo | null>;
+  onCancelRegister?: (cancel: () => void) => void;
+}
+
+export async function runLocationDetection(
+  handlers: LocationDetectionHandlers,
+): Promise<void> {
+  const {
+    shouldAllowIpFallback,
+    isStale,
+    onIpLocation,
+    onGpsLocation,
+    graceWindowMs = GPS_GRACE_WINDOW_MS,
+    queryPermission = queryGeolocationPermissionState,
+    detectIp = detectIpOrDefaultLocation,
+    requestGps = requestPreciseGeolocation,
+    onCancelRegister,
+  } = handlers;
+
+  let graceTimer: ReturnType<typeof setTimeout> | null = null;
+  let ipFallbackStarted = false;
+  let gpsResolved = false;
+  let ipFallbackPromise: Promise<void> = Promise.resolve();
+
+  const clearGraceTimer = () => {
+    if (graceTimer !== null) {
+      clearTimeout(graceTimer);
+      graceTimer = null;
+    }
+  };
+
+  const triggerIpFallback = () => {
+    if (!shouldAllowIpFallback || ipFallbackStarted || gpsResolved || isStale()) {
+      return;
+    }
+    ipFallbackStarted = true;
+    clearGraceTimer();
+    ipFallbackPromise = detectIp().then(async (ipLoc) => {
+      if (isStale()) return;
+      await onIpLocation(ipLoc);
+    });
+  };
+
+  onCancelRegister?.(clearGraceTimer);
+
+  const gpsPromise = requestGps()
+    .catch(() => null)
+    .then(async (gpsLoc) => {
+      if (gpsLoc) {
+        gpsResolved = true;
+        clearGraceTimer();
+        if (!isStale()) {
+          await onGpsLocation(gpsLoc);
+        }
+      } else {
+        clearGraceTimer();
+        triggerIpFallback();
+      }
+    });
+
+  if (shouldAllowIpFallback) {
+    const permPromise = queryPermission()
+      .catch(() => null)
+      .then((state) => {
+        if (ipFallbackStarted || gpsResolved || isStale()) return;
+        if (state === 'granted') {
+          graceTimer = setTimeout(() => {
+            graceTimer = null;
+            triggerIpFallback();
+          }, graceWindowMs);
+        } else {
+          triggerIpFallback();
+        }
+      });
+
+    await Promise.all([gpsPromise, permPromise]);
+  } else {
+    await gpsPromise;
+  }
+
+  clearGraceTimer();
+  await ipFallbackPromise;
+}
+
 export function watchGeolocationPermission(onGranted: () => void): void {
   if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
     return;
@@ -324,48 +496,83 @@ export async function fetchLiveWeather(
   lat: number,
   lon: number,
   fallbackTimeZone = DEFAULT_CITY.timeZone,
+  options?: { forceRefresh?: boolean },
 ): Promise<WeatherSnapshot> {
-  if (!Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) {
+  if (!isValidCoordinates(lat, lon)) {
     throw new RangeError(`Invalid coordinates: lat=${lat}, lon=${lon}`);
   }
-  const url =
-    `https://api.open-meteo.com/v1/forecast` +
-    `?latitude=${encodeURIComponent(lat.toFixed(4))}` +
-    `&longitude=${encodeURIComponent(lon.toFixed(4))}` +
-    `&current=temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,precipitation,rain,snowfall,is_day` +
-    `&daily=sunrise,sunset` +
-    `&wind_speed_unit=ms` +
-    `&timezone=auto` +
-    `&forecast_days=1`;
 
-  const res = await fetchWithTimeout(url, 10_000);
-  if (!res.ok) {
-    throw new Error(`Open-Meteo request failed: ${res.status}`);
+  const key = weatherCacheKey(lat, lon);
+  const forceRefresh = options?.forceRefresh === true;
+
+  if (!forceRefresh) {
+    const cached = getCachedWeather(lat, lon);
+    if (cached) {
+      return cached;
+    }
+    const existing = inFlightWeatherRequests.get(key);
+    if (existing) {
+      return existing;
+    }
   }
-  const data = await res.json();
-  const cur = data.current ?? {};
-  const wmoCode = Math.trunc(numOr(cur.weather_code, 0));
-  const mapped = mapWmoCode(wmoCode);
 
-  const sunriseHour = parseIsoHour(data.daily?.sunrise?.[0]) ?? 6.78;
-  const sunsetHour = parseIsoHour(data.daily?.sunset?.[0]) ?? 18.37;
+  const generation = weatherCacheGeneration;
+  const requestPromise = (async (): Promise<WeatherSnapshot> => {
+    const url =
+      `https://api.open-meteo.com/v1/forecast` +
+      `?latitude=${encodeURIComponent(lat.toFixed(4))}` +
+      `&longitude=${encodeURIComponent(lon.toFixed(4))}` +
+      `&current=temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,precipitation,rain,snowfall,is_day` +
+      `&daily=sunrise,sunset` +
+      `&wind_speed_unit=ms` +
+      `&timezone=auto` +
+      `&forecast_days=1`;
 
-  return {
-    condition: mapped.condition,
-    intensity: mapped.intensity,
-    label: mapped.label,
-    wmoCode,
-    temperatureC: numOr(cur.temperature_2m, 15),
-    cloudCover: numOr(cur.cloud_cover, 0),
-    windSpeedMs: numOr(cur.wind_speed_10m, 2),
-    windDirectionDeg: numOr(cur.wind_direction_10m, 220),
-    precipitationMm: numOr(cur.precipitation, 0),
-    rainMm: numOr(cur.rain, 0),
-    snowfallCm: numOr(cur.snowfall, 0),
-    isDay: cur.is_day === 1,
-    sunriseHour,
-    sunsetHour,
-    timeZone: typeof data.timezone === 'string' && data.timezone ? data.timezone : fallbackTimeZone,
-    fetchedAt: new Date(),
-  };
+    const res = await fetchWithTimeout(url, 10_000);
+    if (!res.ok) {
+      throw new Error(`Open-Meteo request failed: ${res.status}`);
+    }
+    const data = await res.json();
+    const cur = data.current ?? {};
+    const wmoCode = Math.trunc(numOr(cur.weather_code, 0));
+    const mapped = mapWmoCode(wmoCode);
+
+    const sunriseHour = parseIsoHour(data.daily?.sunrise?.[0]) ?? 6.78;
+    const sunsetHour = parseIsoHour(data.daily?.sunset?.[0]) ?? 18.37;
+
+    const snapshot: WeatherSnapshot = {
+      condition: mapped.condition,
+      intensity: mapped.intensity,
+      label: mapped.label,
+      wmoCode,
+      temperatureC: numOr(cur.temperature_2m, 15),
+      cloudCover: numOr(cur.cloud_cover, 0),
+      windSpeedMs: numOr(cur.wind_speed_10m, 2),
+      windDirectionDeg: numOr(cur.wind_direction_10m, 220),
+      precipitationMm: numOr(cur.precipitation, 0),
+      rainMm: numOr(cur.rain, 0),
+      snowfallCm: numOr(cur.snowfall, 0),
+      isDay: cur.is_day === 1,
+      sunriseHour,
+      sunsetHour,
+      timeZone: typeof data.timezone === 'string' && data.timezone ? data.timezone : fallbackTimeZone,
+      fetchedAt: new Date(),
+    };
+
+    if (generation === weatherCacheGeneration) {
+      setCachedWeather(key, snapshot);
+    }
+
+    return snapshot;
+  })();
+
+  inFlightWeatherRequests.set(key, requestPromise);
+
+  try {
+    return await requestPromise;
+  } finally {
+    if (inFlightWeatherRequests.get(key) === requestPromise) {
+      inFlightWeatherRequests.delete(key);
+    }
+  }
 }

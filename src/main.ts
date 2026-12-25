@@ -7,12 +7,14 @@ import {
 import { estimateSunAltitudeDeg } from './engine/solar';
 import { FrameInputCache } from './engine/frameCache';
 import {
-  detectIpOrDefaultLocation,
   fetchLiveWeather,
+  getCachedWeather,
   locationFromCity,
   requestPreciseGeolocation,
   reverseGeocode,
+  runLocationDetection,
   watchGeolocationPermission,
+  WEATHER_CACHE_TTL_MS,
   type LocationInfo,
   type WeatherSnapshot,
 } from './engine/weatherService';
@@ -33,7 +35,7 @@ const STORAGE_AUTOHIDE_KEY = 'tempus_autohide_v1';
 const STORAGE_LOW_LIGHT_KEY = 'tempus_lowlight_v1';
 
 type LowLightMode = 'auto' | 'on' | 'off';
-const WEATHER_REFRESH_MS = 10 * 60 * 1000;
+const WEATHER_REFRESH_MS = WEATHER_CACHE_TTL_MS;
 
 interface AppState {
   lang: Lang;
@@ -131,13 +133,16 @@ function bootstrap(): void {
 
   let weatherRequestId = 0;
 
-  async function syncWeatherForCurrentLocation(): Promise<void> {
+  async function syncWeatherForCurrentLocation(options?: {
+    forceRefresh?: boolean;
+  }): Promise<void> {
     const reqId = ++weatherRequestId;
     try {
       const snapshot = await fetchLiveWeather(
         state.location.lat,
         state.location.lon,
         state.location.timeZone,
+        options,
       );
       if (reqId !== weatherRequestId) return;
       state.weather = snapshot;
@@ -157,6 +162,12 @@ function bootstrap(): void {
 
   let locationRequestId = 0;
   let preciseInFlight = false;
+  let cancelPendingLocationGraceTimer: (() => void) | null = null;
+
+  function cancelPendingGraceTimer(): void {
+    cancelPendingLocationGraceTimer?.();
+    cancelPendingLocationGraceTimer = null;
+  }
 
   function enrichLocationNameInBackground(reqId: number, targetLocation: LocationInfo): void {
     if (targetLocation.source === 'default') return;
@@ -176,43 +187,62 @@ function bootstrap(): void {
 
   async function selectMyLocation(options?: { skipIpFallback?: boolean }): Promise<void> {
     const reqId = ++locationRequestId;
+    cancelPendingGraceTimer();
 
-    // 1. Fast non-blocking IP fallback while browser permission prompt is open
-    const ipPromise =
-      !options?.skipIpFallback && state.location.source !== 'gps'
-        ? detectIpOrDefaultLocation().then(async (ipLoc) => {
-            if (reqId !== locationRequestId || state.location.source === 'gps') return;
-            state.location = ipLoc;
-            hudDirty = true;
-            const weatherPromise = syncWeatherForCurrentLocation();
-            enrichLocationNameInBackground(reqId, ipLoc);
-            await weatherPromise;
-            globeModal.update(state.lang, state.location.id);
-          })
-        : Promise.resolve();
+    const shouldAllowIpFallback = !options?.skipIpFallback && state.location.source !== 'gps';
 
-    // 2. High-accuracy GPS request in parallel (30s timeout so user can click Allow calmly)
     preciseInFlight = true;
-    try {
-      const gpsLoc = await requestPreciseGeolocation();
-      if (gpsLoc && reqId === locationRequestId) {
+    await runLocationDetection({
+      shouldAllowIpFallback,
+      isStale: () => reqId !== locationRequestId,
+      onCancelRegister: (cancel) => {
+        cancelPendingLocationGraceTimer = cancel;
+      },
+      requestGps: async () => {
+        try {
+          return await requestPreciseGeolocation();
+        } finally {
+          preciseInFlight = false;
+        }
+      },
+      onIpLocation: async (ipLoc) => {
+        if (reqId !== locationRequestId || state.location.source === 'gps') return;
+        state.location = ipLoc;
+        hudDirty = true;
+        const weatherPromise = syncWeatherForCurrentLocation();
+        enrichLocationNameInBackground(reqId, ipLoc);
+        await weatherPromise;
+        globeModal.update(state.lang, state.location.id);
+      },
+      onGpsLocation: async (gpsLoc) => {
+        if (reqId !== locationRequestId) return;
         state.location = gpsLoc;
         hudDirty = true;
         const weatherPromise = syncWeatherForCurrentLocation();
         enrichLocationNameInBackground(reqId, gpsLoc);
         await weatherPromise;
         globeModal.update(state.lang, state.location.id);
-      }
-    } finally {
-      preciseInFlight = false;
-    }
-
-    await ipPromise;
+      },
+    });
   }
 
   async function selectCity(city: CityPreset): Promise<void> {
     ++locationRequestId;
+    cancelPendingGraceTimer();
     state.location = locationFromCity(city);
+    const cached = getCachedWeather(city.lat, city.lon);
+    if (cached) {
+      ++weatherRequestId;
+      state.weather = cached;
+      if (cached.timeZone) {
+        state.location.timeZone = cached.timeZone;
+      }
+      state.keyframes = getAnchoredKeyframes(cached.sunriseHour, cached.sunsetHour);
+      state.weatherFailed = false;
+      hudDirty = true;
+      globeModal.update(state.lang, state.location.id);
+      return;
+    }
     state.weather = null;
     state.weatherFailed = false;
     hudDirty = true;
@@ -896,7 +926,7 @@ function bootstrap(): void {
   chromeCleanups.push(() => window.removeEventListener('focus', onWindowFocus));
 
   const weatherRefreshTimer = window.setInterval(() => {
-    void syncWeatherForCurrentLocation();
+    void syncWeatherForCurrentLocation({ forceRefresh: true });
   }, WEATHER_REFRESH_MS);
 
   window.addEventListener(
@@ -905,6 +935,7 @@ function bootstrap(): void {
       disposed = true;
       cancelAnimationFrame(rafId);
       clearInterval(weatherRefreshTimer);
+      cancelPendingGraceTimer();
       clearIdleTimers();
       window.clearTimeout(manualHintTimer);
       for (const cleanup of chromeCleanups) cleanup();
