@@ -26,6 +26,7 @@ import { I18N, type Lang } from './ui/i18n';
 import { isChromeFocusTarget, syncChromeInertState } from './ui/chromeVisibility';
 import { announceStatus } from './ui/liveRegion';
 import { consumeJustUpdatedFlag, startAutoUpdate } from './utils/autoUpdate';
+import { createFrameScheduler, type FrameScheduler } from './utils/frameScheduler';
 import { createIdleAutoHide } from './utils/idleAutoHide';
 
 const STORAGE_LANG_KEY = 'tempus_lang_v1';
@@ -121,6 +122,12 @@ function bootstrap(): void {
   // Smooth sky hour transition when switching cities on the Globe map
   const frameCache = new FrameInputCache();
   let displayHourFloat = frameCache.getLocalTimeParts(new Date(), state.location.timeZone).hourFloat;
+  let hudDirty = true;
+  let scheduler: FrameScheduler | null = null;
+  const markHudDirty = () => {
+    hudDirty = true;
+    scheduler?.requestUpdate();
+  };
 
   // Latest phase/condition labels for the share sheet text.
   let sharePhaseName = '';
@@ -146,12 +153,12 @@ function bootstrap(): void {
       }
       state.keyframes = getAnchoredKeyframes(snapshot.sunriseHour, snapshot.sunsetHour);
       state.weatherFailed = false;
-      hudDirty = true;
+      markHudDirty();
     } catch {
       if (reqId !== weatherRequestId) return;
       // Keep last known weather; surface the failure only when nothing is loaded yet.
       state.weatherFailed = true;
-      hudDirty = true;
+      markHudDirty();
     }
   }
 
@@ -170,7 +177,7 @@ function bootstrap(): void {
 
       state.location.name = geo.name;
       state.location.country = geo.country;
-      hudDirty = true;
+      markHudDirty();
     });
   }
 
@@ -183,7 +190,7 @@ function bootstrap(): void {
         ? detectIpOrDefaultLocation().then(async (ipLoc) => {
             if (reqId !== locationRequestId || state.location.source === 'gps') return;
             state.location = ipLoc;
-            hudDirty = true;
+            markHudDirty();
             const weatherPromise = syncWeatherForCurrentLocation();
             enrichLocationNameInBackground(reqId, ipLoc);
             await weatherPromise;
@@ -197,7 +204,7 @@ function bootstrap(): void {
       const gpsLoc = await requestPreciseGeolocation();
       if (gpsLoc && reqId === locationRequestId) {
         state.location = gpsLoc;
-        hudDirty = true;
+        markHudDirty();
         const weatherPromise = syncWeatherForCurrentLocation();
         enrichLocationNameInBackground(reqId, gpsLoc);
         await weatherPromise;
@@ -215,7 +222,7 @@ function bootstrap(): void {
     state.location = locationFromCity(city);
     state.weather = null;
     state.weatherFailed = false;
-    hudDirty = true;
+    markHudDirty();
     await syncWeatherForCurrentLocation();
     globeModal.update(state.lang, state.location.id);
   }
@@ -235,7 +242,7 @@ function bootstrap(): void {
   const testPanel = new WeatherTestPanel(testPanelEl, testToggleBtn, {
     onChangeOverride: (override) => {
       state.weatherOverride = override;
-      hudDirty = true;
+      markHudDirty();
     },
     onTriggerLightning: () => {
       canvasEngine.triggerLightning();
@@ -306,7 +313,7 @@ function bootstrap(): void {
     applyChromeLabels(state.lang);
     globeModal.update(state.lang, state.location.id);
     testPanel.update(state.lang, state.weatherOverride);
-    hudDirty = true;
+    markHudDirty();
   };
 
   document.getElementById('lang-ko-btn')?.addEventListener('click', () => setLang('ko'));
@@ -731,29 +738,26 @@ function bootstrap(): void {
   chromeCleanups.push(() => window.removeEventListener('keydown', onKeyDown));
 
   // Main Animation & Real-Time Loop
-  let disposed = false;
-  let rafId = 0;
-  let lastTs = performance.now();
   let lastHudSec = -1;
-  let hudDirty = true;
 
-  const frame = (ts: number) => {
-    const rawDt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
-    lastTs = ts;
-
+  const frame = (rawDt: number) => {
     const now = new Date();
     const timeParts = frameCache.getLocalTimeParts(now, state.location.timeZone);
 
     // Smoothly interpolate displayHourFloat toward the target hour
     // (real time, a tick preview, a test-panel time override, or a city
-    // switch on the Globe map).
+    // switch on the Globe map). In static/reduced-motion mode, snap directly
+    // to avoid multi-frame interpolation and HUD churn.
     const overrideHour = state.weatherOverride?.timeHour;
     const previewActive = overrideHour !== undefined;
     const targetHourFloat = overrideHour ?? timeParts.hourFloat;
     let diff = targetHourFloat - displayHourFloat;
     if (diff > 12) diff -= 24;
     if (diff < -12) diff += 24;
-    if (Math.abs(diff) > 0.0005) {
+    if (canvasEngine.failed) {
+      displayHourFloat = targetHourFloat;
+      diff = 0;
+    } else if (Math.abs(diff) > 0.0005) {
       displayHourFloat = (displayHourFloat + diff * Math.min(1, rawDt * 4.5) + 24) % 24;
     } else {
       displayHourFloat = targetHourFloat;
@@ -856,12 +860,13 @@ function bootstrap(): void {
       });
     }
 
-    if (!disposed) {
-      rafId = requestAnimationFrame(frame);
-    }
   };
 
-  rafId = requestAnimationFrame(frame);
+  scheduler = createFrameScheduler({
+    onTick: frame,
+    isStaticMode: () => canvasEngine.failed,
+  });
+  scheduler.start();
 
   // Initial location detection & live weather fetch
   void selectMyLocation();
@@ -902,8 +907,7 @@ function bootstrap(): void {
   window.addEventListener(
     'pagehide',
     () => {
-      disposed = true;
-      cancelAnimationFrame(rafId);
+      scheduler?.dispose();
       clearInterval(weatherRefreshTimer);
       clearIdleTimers();
       window.clearTimeout(manualHintTimer);
