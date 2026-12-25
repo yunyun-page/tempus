@@ -24,16 +24,20 @@ body {
   font-family: var(--font-mono);
 }
 
-/* Adaptive Ink Tokens based on live sky luminance (bezel-less UI: no fill,
-   border or rounded chrome anywhere, state is shown by a text indicator) */
+/* Adaptive Ink & Surface Scrim Tokens based on live sky luminance */
 body[data-sky-tone='dark'] {
   --ink-primary: rgba(244, 248, 255, 0.96);
   --ink-secondary: rgba(220, 232, 248, 0.84);
-  --ink-muted: rgba(196, 212, 234, 0.72);
+  --ink-muted: rgba(226, 232, 240, 0.92);
+  --chrome-scrim-bg: rgba(15, 23, 42, 0.64);
+  --chrome-scrim-hover-bg: rgba(15, 23, 42, 0.78);
+  --chrome-scrim-active-bg: rgba(30, 41, 59, 0.84);
+  --chrome-scrim-border: rgba(255, 255, 255, 0.16);
+  --chrome-scrim-active-border: rgba(125, 211, 252, 0.45);
   --accent-glow: #7dd3fc;
   --control-ink-active: #f8fafc;
-  --control-ink-auto: rgba(248, 250, 252, 0.82);
-  --control-ink-off: rgba(196, 212, 234, 0.65);
+  --control-ink-auto: rgba(248, 250, 252, 0.88);
+  --control-ink-off: rgba(226, 232, 240, 0.78);
   --control-active-bg: rgba(255, 255, 255, 0.12);
   --control-hover-bg: rgba(255, 255, 255, 0.08);
   --control-focus-ring: #7dd3fc;
@@ -45,11 +49,16 @@ body[data-sky-tone='dark'] {
 body[data-sky-tone='light'] {
   --ink-primary: rgba(15, 23, 42, 0.92);
   --ink-secondary: rgba(30, 41, 59, 0.8);
-  --ink-muted: rgba(51, 65, 85, 0.72);
+  --ink-muted: rgba(15, 23, 42, 0.88);
+  --chrome-scrim-bg: rgba(248, 250, 252, 0.78);
+  --chrome-scrim-hover-bg: rgba(248, 250, 252, 0.9);
+  --chrome-scrim-active-bg: rgba(241, 245, 249, 0.94);
+  --chrome-scrim-border: rgba(15, 23, 42, 0.14);
+  --chrome-scrim-active-border: rgba(2, 132, 199, 0.42);
   --accent-glow: #0284c7;
   --control-ink-active: rgba(15, 23, 42, 0.94);
-  --control-ink-auto: rgba(15, 23, 42, 0.8);
-  --control-ink-off: rgba(30, 41, 59, 0.68);
+  --control-ink-auto: rgba(15, 23, 42, 0.86);
+  --control-ink-off: rgba(30, 41, 59, 0.78);
   --control-active-bg: rgba(15, 23, 42, 0.12);
   --control-hover-bg: rgba(15, 23, 42, 0.08);
   --control-focus-ring: #0369a1;
@@ -58,8 +67,15 @@ body[data-sky-tone='light'] {
   color: var(--ink-primary);
 }
 
-/* Keep light ink on footer toggles when daytime low-light dims the sky canvas */
+/* Keep light ink and dark scrims when daytime low-light dims the sky canvas */
 html[data-low-light='true'] body[data-sky-tone='light'] {
+  --ink-muted: rgba(226, 232, 240, 0.92);
+  --chrome-scrim-bg: rgba(15, 23, 42, 0.64);
+  --chrome-scrim-hover-bg: rgba(15, 23, 42, 0.78);
+  --chrome-scrim-active-bg: rgba(30, 41, 59, 0.84);
+  --chrome-scrim-border: rgba(255, 255, 255, 0.16);
+  --chrome-scrim-active-border: rgba(186, 230, 253, 0.45);
+  --accent-glow: #7dd3fc;
   --control-ink-active: #f8fafc;
   --control-ink-auto: rgba(248, 250, 252, 0.88);
   --control-ink-off: rgba(244, 248, 255, 0.82);
@@ -313,15 +329,50 @@ body[data-sky-tone='light'] .test-badge {
   transform: scale(0.985);
 }
 
-/* Bezel-less indicator trigger (yunyun.page style, used by every control):
-   transparent, borderless, square; hover/active/expanded lights the label
+/* Translucent frosted-pill trigger for floating chrome controls:
+   protects WCAG AA contrast across every sky stop and cloud layer;
+   hover/active/expanded strengthens the scrim, brightens the label,
    and expands the small indicator bar beneath it */
 .obs-trigger-btn {
   color: var(--ink-muted);
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  transition: color 0.18s ease, transform 0.14s ease;
+  background: var(--chrome-scrim-bg);
+  border: 1px solid var(--chrome-scrim-border);
+  border-radius: 9999px;
+  padding: 5px 11px 4px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition:
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    transform 0.14s ease;
+}
+
+#globe-trigger-btn {
+  max-width: 100%;
+  overflow: hidden;
+}
+
+#globe-trigger-btn > span {
+  max-width: 100%;
+}
+
+#lang-switcher-group {
+  gap: 4px;
+}
+
+#lang-switcher-group .obs-trigger-btn {
+  padding: 4px 6px 3px;
+}
+
+@media (max-width: 639px) {
+  #globe-trigger-btn {
+    padding: 4px 8px 3px;
+  }
+
+  #lang-switcher-group {
+    gap: 2px;
+  }
 }
 
 .obs-trigger-btn:focus-visible {
@@ -330,10 +381,16 @@ body[data-sky-tone='light'] .test-badge {
 }
 
 .obs-trigger-btn:hover,
-.obs-trigger-btn:focus-visible,
+.obs-trigger-btn:focus-visible {
+  color: var(--control-ink-active);
+  background: var(--chrome-scrim-hover-bg);
+}
+
 .obs-trigger-btn[data-active='true'],
 .obs-trigger-btn[aria-expanded='true'] {
-  color: var(--ink-primary);
+  color: var(--control-ink-active);
+  background: var(--chrome-scrim-active-bg);
+  border-color: var(--chrome-scrim-active-border);
 }
 
 .obs-trigger-indicator {
@@ -405,21 +462,24 @@ body[data-sky-tone='light'] .test-badge {
   }
 }
 
-/* Wallpaper chrome controls (manual hide / fullscreen): borderless
-   transparent icon buttons with a faint hover highlight. */
+/* Wallpaper chrome controls (low-light / auto-hide / share / hide / fullscreen):
+   translucent frosted-pill icon buttons with clear hover and active states. */
 .chrome-icon-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 5px 6px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
+  padding: 6px 7px;
+  border: 1px solid var(--chrome-scrim-border);
+  border-radius: 9999px;
+  background: var(--chrome-scrim-bg);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: var(--ink-muted);
   cursor: pointer;
   transition:
     background-color 0.18s ease,
+    border-color 0.18s ease,
     color 0.18s ease;
 }
 
@@ -430,8 +490,8 @@ body[data-sky-tone='light'] .test-badge {
 
 .chrome-icon-btn:hover,
 .chrome-icon-btn:focus-visible {
-  background: var(--control-hover-bg);
-  color: var(--ink-primary);
+  background: var(--chrome-scrim-hover-bg);
+  color: var(--control-ink-active);
 }
 
 .chrome-icon-btn:focus-visible,
@@ -441,7 +501,8 @@ body[data-sky-tone='light'] .test-badge {
 }
 
 .chrome-icon-btn[data-active='true'] {
-  background: var(--control-hover-bg);
+  background: var(--chrome-scrim-active-bg);
+  border-color: var(--chrome-scrim-active-border);
   color: var(--accent-glow);
 }
 
@@ -496,15 +557,16 @@ body[data-sky-tone='light'] .control-divider {
   pointer-events: none;
 }
 
-/* Auto-hide toggle: adaptive ink + soft fill + 5s badge when on, muted ink when off */
+/* Auto-hide toggle: adaptive ink + active scrim + 5s badge when on, muted scrim when off */
 #autohide-toggle-btn {
   color: var(--control-ink-off);
-  background: transparent;
+  background: var(--chrome-scrim-bg);
 }
 
 #autohide-toggle-btn[data-active='true'] {
   color: var(--control-ink-active);
-  background: var(--control-active-bg);
+  background: var(--chrome-scrim-active-bg);
+  border-color: var(--chrome-scrim-active-border);
 }
 
 #autohide-toggle-btn[data-active='true'] .autohide-badge {
@@ -513,13 +575,14 @@ body[data-sky-tone='light'] .control-divider {
 
 #autohide-toggle-btn[data-active='false'] {
   color: var(--control-ink-off);
-  background: transparent;
+  background: var(--chrome-scrim-bg);
+  border-color: var(--chrome-scrim-border);
 }
 
-/* Low-light mode: tri-state button (auto badge / on dot+fill / off muted ink) */
+/* Low-light mode: tri-state button (auto badge / on dot+scrim / off muted scrim) */
 #lowlight-toggle-btn {
   color: var(--control-ink-off);
-  background: transparent;
+  background: var(--chrome-scrim-bg);
 }
 
 #lowlight-toggle-btn[data-mode='auto'] {
@@ -529,12 +592,14 @@ body[data-sky-tone='light'] .control-divider {
 #lowlight-toggle-btn[data-mode='on'],
 html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
   color: var(--control-ink-active);
-  background: var(--control-active-bg);
+  background: var(--chrome-scrim-active-bg);
+  border-color: var(--chrome-scrim-active-border);
 }
 
 #lowlight-toggle-btn[data-mode='off'] {
   color: var(--control-ink-off);
-  background: transparent;
+  background: var(--chrome-scrim-bg);
+  border-color: var(--chrome-scrim-border);
 }
 
 #autohide-toggle-btn:hover,
@@ -542,7 +607,7 @@ html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
 #lowlight-toggle-btn:hover,
 #lowlight-toggle-btn:focus-visible {
   color: var(--control-ink-active);
-  background: var(--control-hover-bg);
+  background: var(--chrome-scrim-hover-bg);
 }
 
 #autohide-toggle-btn[data-active='true']:hover,
@@ -551,7 +616,8 @@ html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
 #lowlight-toggle-btn[data-mode='on']:focus-visible,
 html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto']:hover,
 html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto']:focus-visible {
-  background: var(--control-active-bg);
+  background: var(--chrome-scrim-active-bg);
+  border-color: var(--chrome-scrim-active-border);
 }
 
 .lowlight-auto-badge {
@@ -582,19 +648,20 @@ html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto']:focus-visible
   background: var(--control-focus-ring);
 }
 
-/* Weather test trigger: dot + active label while a test override runs */
+/* Weather test trigger: dot + active scrim while a test override runs */
 #weather-test-toggle[data-active='true'] {
-  background: var(--control-active-bg);
-  border-radius: 6px;
+  background: var(--chrome-scrim-active-bg);
+  border-color: var(--chrome-scrim-active-border);
 }
 
 #weather-test-toggle[data-active='true'] .weather-test-dot {
   display: inline-block;
 }
 
-/* Fullscreen active gets the same soft fill as other on-states */
+/* Fullscreen active gets the same active scrim as other on-states */
 #fullscreen-toggle-btn[data-active='true'] {
-  background: var(--control-active-bg);
+  background: var(--chrome-scrim-active-bg);
+  border-color: var(--chrome-scrim-active-border);
 }
 
 /* Dim layer over the sky only (below the HUD), stronger by day. */
@@ -1068,14 +1135,21 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 /* Bezel-less triggers on the always-dark globe card keep slate tones
-   instead of the sky-adaptive ink tokens */
+   and transparent modal surfaces instead of floating sky scrims */
 .globe-card .obs-trigger-btn {
   color: rgba(203, 213, 225, 0.78);
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 4px;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .globe-card .obs-trigger-btn:hover,
 .globe-card .obs-trigger-btn:focus-visible {
   color: #ffffff;
+  background: transparent;
 }
 
 .globe-card .obs-trigger-indicator {
@@ -1348,5 +1422,77 @@ body[data-sky-tone='light'] #app-update-toast {
   .share-copied-label,
   #main-stage-content {
     transition: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  body[data-sky-tone='dark'] {
+    --chrome-scrim-bg: rgba(15, 23, 42, 0.94);
+    --chrome-scrim-hover-bg: rgba(15, 23, 42, 0.98);
+    --chrome-scrim-active-bg: rgba(30, 41, 59, 0.98);
+    --chrome-scrim-border: rgba(255, 255, 255, 0.32);
+    --ink-muted: rgba(241, 245, 249, 0.96);
+  }
+
+  body[data-sky-tone='light'] {
+    --chrome-scrim-bg: rgba(248, 250, 252, 0.94);
+    --chrome-scrim-hover-bg: rgba(248, 250, 252, 0.98);
+    --chrome-scrim-active-bg: rgba(241, 245, 249, 0.98);
+    --chrome-scrim-border: rgba(15, 23, 42, 0.28);
+    --ink-muted: rgba(15, 23, 42, 0.94);
+  }
+
+  html[data-low-light='true'] body[data-sky-tone='light'] {
+    --chrome-scrim-bg: rgba(15, 23, 42, 0.94);
+    --chrome-scrim-hover-bg: rgba(15, 23, 42, 0.98);
+    --chrome-scrim-active-bg: rgba(30, 41, 59, 0.98);
+    --chrome-scrim-border: rgba(255, 255, 255, 0.32);
+    --ink-muted: rgba(241, 245, 249, 0.96);
+  }
+
+  .obs-trigger-btn,
+  .chrome-icon-btn {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .obs-trigger-btn,
+  .chrome-icon-btn {
+    background: Canvas;
+    color: ButtonText;
+    border: 1px solid ButtonBorder;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    forced-color-adjust: auto;
+  }
+
+  .obs-trigger-btn:hover,
+  .obs-trigger-btn:focus-visible,
+  .obs-trigger-btn[data-active='true'],
+  .obs-trigger-btn[aria-expanded='true'],
+  .chrome-icon-btn:hover,
+  .chrome-icon-btn:focus-visible,
+  .chrome-icon-btn[data-active='true'],
+  #autohide-toggle-btn[data-active='true'],
+  #lowlight-toggle-btn[data-mode='on'],
+  html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto'] {
+    background: Highlight;
+    color: HighlightText;
+    border-color: Highlight;
+  }
+
+  .obs-trigger-btn:focus-visible,
+  .chrome-icon-btn:focus-visible,
+  #app-footer .obs-trigger-btn:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .ui-ink,
+  .ui-ink-sub,
+  .ui-ink-muted {
+    color: CanvasText;
   }
 }
