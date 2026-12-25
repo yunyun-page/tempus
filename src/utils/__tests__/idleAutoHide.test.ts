@@ -232,4 +232,69 @@ describe('createIdleAutoHide', () => {
     expect(clearIntervalCalls).toBe(1);
     expect(setIntervalCalls + clearIntervalCalls).toBe(2);
   });
+
+  it('deduplicates onBadgeChange during 120Hz noteActivity bursts while active and suspended over chrome', () => {
+    const badges: number[] = [];
+
+    const controller = createIdleAutoHide({
+      isEnabled: () => true,
+      isManualHidden: () => false,
+      isPanelOpen: () => false,
+      onIdleHiddenChange: () => {},
+      onBadgeChange: (sec) => badges.push(sec),
+    });
+
+    controller.schedule();
+    expect(badges).toEqual([5]);
+
+    // 1 second of 120Hz active pointer movement should not re-emit 5s.
+    const totalEvents = 120;
+    let elapsed = 0;
+    for (let i = 0; i < totalEvents; i++) {
+      const nextElapsed = Math.round(((i + 1) * 1000) / totalEvents);
+      const delta = nextElapsed - elapsed;
+      elapsed = nextElapsed;
+      if (delta > 0) {
+        vi.advanceTimersByTime(delta);
+      }
+      controller.noteActivity();
+    }
+    expect(badges).toEqual([5]);
+
+    // 1 second of 120Hz pointer movement while suspended over chrome emits zero extra times.
+    controller.setOverChrome(true);
+    elapsed = 0;
+    for (let i = 0; i < totalEvents; i++) {
+      const nextElapsed = Math.round(((i + 1) * 1000) / totalEvents);
+      const delta = nextElapsed - elapsed;
+      elapsed = nextElapsed;
+      if (delta > 0) {
+        vi.advanceTimersByTime(delta);
+      }
+      controller.noteActivity();
+    }
+    expect(badges).toEqual([5]);
+  });
+
+  it('emits [5, 4, 3, 2, 1] once per second during a 5s countdown and emits 5 again on wake', () => {
+    const badges: number[] = [];
+
+    const controller = createIdleAutoHide({
+      isEnabled: () => true,
+      isManualHidden: () => false,
+      isPanelOpen: () => false,
+      onIdleHiddenChange: () => {},
+      onBadgeChange: (sec) => badges.push(sec),
+    });
+
+    controller.schedule();
+    vi.advanceTimersByTime(5000);
+    expect(controller.idleHidden).toBe(true);
+    expect(badges).toEqual([5, 4, 3, 2, 1]);
+
+    // Waking from idle hide resets the countdown and emits 5 again.
+    controller.noteActivity();
+    expect(controller.idleHidden).toBe(false);
+    expect(badges).toEqual([5, 4, 3, 2, 1, 5]);
+  });
 });

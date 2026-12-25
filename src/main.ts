@@ -255,6 +255,7 @@ function bootstrap(): void {
 
   const IDLE_HIDE_MS = 5000;
   const IDLE_HIDE_SECONDS = IDLE_HIDE_MS / 1000;
+  let lastAutoHideLabel = '';
 
   const updateAutoHideLabel = (lang: Lang = state.lang) => {
     if (!autohideToggleBtn) return;
@@ -263,6 +264,8 @@ function bootstrap(): void {
     const autoLabel = autoHideEnabled
       ? `${pack.autohideOnLabel} ${badgeText}`
       : pack.autohideOffLabel;
+    if (autoLabel === lastAutoHideLabel) return;
+    lastAutoHideLabel = autoLabel;
     autohideToggleBtn.setAttribute('aria-label', autoLabel);
     autohideToggleBtn.setAttribute('title', autoLabel);
   };
@@ -344,9 +347,9 @@ function bootstrap(): void {
     const text = `${seconds}s`;
     if (autohideBadgeEl.textContent !== text) {
       autohideBadgeEl.textContent = text;
-    }
-    if (autoHideEnabled) {
-      updateAutoHideLabel();
+      if (autoHideEnabled) {
+        updateAutoHideLabel();
+      }
     }
   };
 
