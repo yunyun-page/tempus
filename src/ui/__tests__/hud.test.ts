@@ -365,4 +365,31 @@ describe('HudController', () => {
     expect(fakeDocument.title).toBe(I18N.en.docTitle);
     expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(I18N.en.weatherGridLabel);
   });
+
+  it('switches body[data-sky-tone] to dark during daytime low-light mode and restores light when disabled', () => {
+    const { fakeDocument } = installFakeDocument();
+    const hud = new HudController();
+    const daytimeInput = { ...makeInput(), sky: interpolateSky(12) };
+    expect(daytimeInput.sky.tone).toBe('light');
+
+    // Standard daytime without low-light uses light sky tone (dark ink)
+    hud.update({ ...daytimeInput, lowLightActive: false });
+    expect(fakeDocument.body.dataset.skyTone).toBe('light');
+
+    // Enabling low-light during daytime switches effective sky tone to dark (light ink)
+    hud.update({ ...daytimeInput, lowLightActive: true });
+    expect(fakeDocument.body.dataset.skyTone).toBe('dark');
+
+    // Disabling low-light during daytime restores light sky tone immediately
+    hud.update({ ...daytimeInput, lowLightActive: false });
+    expect(fakeDocument.body.dataset.skyTone).toBe('light');
+
+    // Nighttime stays dark regardless of low-light state
+    const nightInput = { ...makeInput(), sky: interpolateSky(23.5) };
+    expect(nightInput.sky.tone).toBe('dark');
+    hud.update({ ...nightInput, lowLightActive: false });
+    expect(fakeDocument.body.dataset.skyTone).toBe('dark');
+    hud.update({ ...nightInput, lowLightActive: true });
+    expect(fakeDocument.body.dataset.skyTone).toBe('dark');
+  });
 });

@@ -99,7 +99,9 @@ function bootstrap(): void {
   const lowLightMq = window.matchMedia('(prefers-color-scheme: dark)');
   let autoHideEnabled = getInitialAutoHideEnabled();
   let lowLightMode: LowLightMode = getInitialLowLightMode();
+  let lowLightActive = false;
   let lastDimTone = '';
+  let hudDirty = true;
 
   if (!canvasEl || !globeModalEl || !globeTriggerBtn || !testPanelEl || !testToggleBtn) {
     return;
@@ -536,12 +538,13 @@ function bootstrap(): void {
 
   // Low-light: auto (follows OS dark mode) -> on -> off, persisted.
   const applyLowLight = () => {
-    const effective =
+    lowLightActive =
       lowLightMode === 'on' || (lowLightMode === 'auto' && lowLightMq.matches);
-    document.documentElement.dataset.lowLight = String(effective);
+    document.documentElement.dataset.lowLight = String(lowLightActive);
+    hudDirty = true;
     if (lowlightToggleBtn) {
       lowlightToggleBtn.dataset.mode = lowLightMode;
-      lowlightToggleBtn.setAttribute('aria-pressed', String(effective));
+      lowlightToggleBtn.setAttribute('aria-pressed', String(lowLightActive));
       const pack = I18N[state.lang];
       const label =
         lowLightMode === 'auto'
@@ -735,7 +738,6 @@ function bootstrap(): void {
   let rafId = 0;
   let lastTs = performance.now();
   let lastHudSec = -1;
-  let hudDirty = true;
 
   const frame = (ts: number) => {
     const rawDt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
@@ -842,6 +844,7 @@ function bootstrap(): void {
           snowfallCm: eff.snowfallCm,
         },
         isTestMode: state.weatherOverride !== null,
+        lowLightActive,
         engineLoading: !canvasEngine.ready && !canvasEngine.failed,
       });
 

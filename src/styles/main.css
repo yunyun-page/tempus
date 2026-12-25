@@ -28,12 +28,12 @@ body {
    border or rounded chrome anywhere, state is shown by a text indicator) */
 body[data-sky-tone='dark'] {
   --ink-primary: rgba(244, 248, 255, 0.96);
-  --ink-secondary: rgba(220, 232, 248, 0.84);
-  --ink-muted: rgba(196, 212, 234, 0.72);
+  --ink-secondary: rgba(236, 244, 255, 0.92);
+  --ink-muted: rgba(232, 240, 252, 0.88);
   --accent-glow: #7dd3fc;
   --control-ink-active: #f8fafc;
   --control-ink-auto: rgba(248, 250, 252, 0.82);
-  --control-ink-off: rgba(196, 212, 234, 0.65);
+  --control-ink-off: rgba(226, 236, 248, 0.82);
   --control-active-bg: rgba(255, 255, 255, 0.12);
   --control-hover-bg: rgba(255, 255, 255, 0.08);
   --control-focus-ring: #7dd3fc;
@@ -56,18 +56,6 @@ body[data-sky-tone='light'] {
   --control-badge-bg: rgba(15, 23, 42, 0.88);
   --control-badge-ink: #f8fafc;
   color: var(--ink-primary);
-}
-
-/* Keep light ink on footer toggles when daytime low-light dims the sky canvas */
-html[data-low-light='true'] body[data-sky-tone='light'] {
-  --control-ink-active: #f8fafc;
-  --control-ink-auto: rgba(248, 250, 252, 0.88);
-  --control-ink-off: rgba(244, 248, 255, 0.82);
-  --control-active-bg: rgba(255, 255, 255, 0.12);
-  --control-hover-bg: rgba(255, 255, 255, 0.08);
-  --control-focus-ring: #bae6fd;
-  --control-badge-bg: rgba(248, 250, 252, 0.92);
-  --control-badge-ink: #0f172a;
 }
 
 .ui-ink {
@@ -97,7 +85,7 @@ body[data-sky-tone='light'] .hero-readable {
   font-size: 13.5px;
   font-weight: 500;
   letter-spacing: 0.04em;
-  color: rgba(248, 250, 252, 0.76);
+  color: rgba(248, 250, 252, 0.88);
 }
 
 body[data-sky-tone='light'] .hud-meta-line {
@@ -134,7 +122,7 @@ body[data-sky-tone='light'] .hud-divider {
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.72);
+  color: rgba(248, 250, 252, 0.86);
 }
 
 body[data-sky-tone='light'] .weather-mini-label {
@@ -610,22 +598,11 @@ html[data-low-light='true'] #lowlight-toggle-btn[data-mode='auto']:focus-visible
 }
 
 #lowlight-dim[data-tone='day'] {
-  background: rgba(6, 10, 20, 0.52);
+  background: rgba(6, 10, 20, 0.64);
 }
 
 html[data-low-light='true'] #lowlight-dim {
   opacity: 1;
-}
-
-/* Soften clock/grid/header brightness while low-light is effective. */
-.hero-readable,
-#app-header {
-  transition: opacity 0.6s ease;
-}
-
-html[data-low-light='true'] .hero-readable,
-html[data-low-light='true'] #app-header {
-  opacity: 0.78;
 }
 
 /* Brand watermark sits a touch fainter under low-light. */
