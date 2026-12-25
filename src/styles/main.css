@@ -82,6 +82,16 @@ html[data-low-light='true'] body[data-sky-tone='light'] {
   color: var(--ink-muted);
 }
 
+#hud-sync-label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+html[data-low-light='true'] body[data-sky-tone='light'] #hud-sync-label {
+  color: var(--control-ink-off);
+}
+
 .hero-readable {
   text-shadow: 0 2px 18px rgba(4, 10, 24, 0.28);
 }
