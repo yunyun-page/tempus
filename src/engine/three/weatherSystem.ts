@@ -269,7 +269,7 @@ void main() {
 
 // Foreground glass: lifecycle droplets (birth -> dwell -> slide -> despawn,
 // max 7 slots) + corner frost. No permanent static droplets.
-const GLASS_FRAGMENT = /* glsl */ `
+export const GLASS_FRAGMENT = /* glsl */ `
 varying vec2 vUv;
 uniform float uTime;
 uniform vec2 uResolution;
@@ -352,31 +352,42 @@ float lifecycleDrop(vec2 uv, float aspect, float slot) {
 }
 
 void main() {
+  if (uGlassIntensity <= 0.001 && uFrostIntensity <= 0.001) discard;
   float aspect = uResolution.x / max(uResolution.y, 1.0);
-  vec2 cuv = vUv * vec2(aspect, 1.0);
-  // Max 7 lifecycle slots; at most ~7 droplets alive at once.
-  float drops = 0.0;
-  for (int i = 0; i < 7; i++) {
-    drops += lifecycleDrop(vUv, aspect, float(i));
-  }
-  // Clock zone (bottom-left hero readout): dim droplets to <=38% strength
-  // so text stays legible.
-  float czX = 1.0 - smoothstep(0.36, 0.52, vUv.x);
-  float czY = 1.0 - smoothstep(0.36, 0.52, vUv.y);
-  drops *= 1.0 - 0.62 * czX * czY;
-  float glassA = drops * uGlassIntensity;
 
-  float cxL = 1.0 - smoothstep(0.0, 0.15, vUv.x);
-  float cxR = smoothstep(0.85, 1.0, vUv.x);
-  float cyB = 1.0 - smoothstep(0.0, 0.15, vUv.y);
-  float cyT = smoothstep(0.85, 1.0, vUv.y);
-  float corners = clamp(cxL * cyB + cxR * cyB + cxL * cyT + cxR * cyT, 0.0, 1.0);
-  vec2 logoD = (vUv - vec2(0.08, 0.93)) * vec2(aspect, 1.0);
-  corners *= smoothstep(0.10, 0.22, length(logoD));
-  float cryst = fbm(cuv * 22.0);
-  // Every corner gets a faint base veil; crystalline patches build on it.
-  float frost = corners * mix(0.38, 1.0, smoothstep(0.28, 0.58, cryst));
-  float frostA = frost * uFrostIntensity * 0.44;
+  float glassA = 0.0;
+  if (uGlassIntensity > 0.001) {
+    // Max 7 lifecycle slots; at most ~7 droplets alive at once.
+    float drops = 0.0;
+    for (int i = 0; i < 7; i++) {
+      drops += lifecycleDrop(vUv, aspect, float(i));
+    }
+    // Clock zone (bottom-left hero readout): dim droplets to <=38% strength
+    // so text stays legible.
+    float czX = 1.0 - smoothstep(0.36, 0.52, vUv.x);
+    float czY = 1.0 - smoothstep(0.36, 0.52, vUv.y);
+    drops *= 1.0 - 0.62 * czX * czY;
+    glassA = drops * uGlassIntensity;
+  }
+
+  float frost = 0.0;
+  float frostA = 0.0;
+  if (uFrostIntensity > 0.001) {
+    float cxL = 1.0 - smoothstep(0.0, 0.15, vUv.x);
+    float cxR = smoothstep(0.85, 1.0, vUv.x);
+    float cyB = 1.0 - smoothstep(0.0, 0.15, vUv.y);
+    float cyT = smoothstep(0.85, 1.0, vUv.y);
+    float corners = clamp(cxL * cyB + cxR * cyB + cxL * cyT + cxR * cyT, 0.0, 1.0);
+    vec2 logoD = (vUv - vec2(0.08, 0.93)) * vec2(aspect, 1.0);
+    corners *= smoothstep(0.10, 0.22, length(logoD));
+    if (corners > 0.001) {
+      vec2 cuv = vUv * vec2(aspect, 1.0);
+      float cryst = fbm(cuv * 22.0);
+      // Every corner gets a faint base veil; crystalline patches build on it.
+      frost = corners * mix(0.38, 1.0, smoothstep(0.28, 0.58, cryst));
+      frostA = frost * uFrostIntensity * 0.44;
+    }
+  }
 
   float a = clamp((glassA + frostA) * (1.0 + uOvercast * 0.3), 0.0, 1.0);
   if (a < 0.004) discard;
