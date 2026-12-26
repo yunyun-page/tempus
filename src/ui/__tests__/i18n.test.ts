@@ -26,6 +26,14 @@ describe('i18n packs', () => {
     walk(I18N.en);
   });
 
+  it('includes localized motion toggle labels in both ko and en', () => {
+    for (const lang of ['ko', 'en'] as const) {
+      expect(I18N[lang].motionAutoLabel.trim()).not.toBe('');
+      expect(I18N[lang].motionReducedLabel.trim()).not.toBe('');
+      expect(I18N[lang].motionFullLabel.trim()).not.toBe('');
+    }
+  });
+
   it('provides distinct localized ARIA labels for ko and en', () => {
     const ariaKeys = [
       'hubLinkLabel',

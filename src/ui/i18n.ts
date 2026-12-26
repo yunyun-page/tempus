@@ -40,6 +40,9 @@ export interface I18nPack {
   lowlightAutoLabel: string;
   lowlightOnLabel: string;
   lowlightOffLabel: string;
+  motionAutoLabel: string;
+  motionReducedLabel: string;
+  motionFullLabel: string;
   windPresetCalm: string;
   windPresetBreeze: string;
   windPresetGale: string;
@@ -115,6 +118,9 @@ export const I18N: Record<Lang, I18nPack> = {
     lowlightAutoLabel: '저조도: 자동 (시스템 연동)',
     lowlightOnLabel: '저조도: 켜짐',
     lowlightOffLabel: '저조도: 꺼짐',
+    motionAutoLabel: '움직임: 자동 (시스템 연동)',
+    motionReducedLabel: '움직임: 줄임',
+    motionFullLabel: '움직임: 전체',
     windPresetCalm: '고요 0.5m/s',
     windPresetBreeze: '산들 3m/s',
     windPresetGale: '강풍 9m/s',
@@ -200,6 +206,9 @@ export const I18N: Record<Lang, I18nPack> = {
     lowlightAutoLabel: 'Low-light: Auto',
     lowlightOnLabel: 'Low-light: On',
     lowlightOffLabel: 'Low-light: Off',
+    motionAutoLabel: 'Motion: Auto',
+    motionReducedLabel: 'Motion: Reduced',
+    motionFullLabel: 'Motion: Full',
     windPresetCalm: 'Calm 0.5m/s',
     windPresetBreeze: 'Breeze 3m/s',
     windPresetGale: 'Gale 9m/s',
