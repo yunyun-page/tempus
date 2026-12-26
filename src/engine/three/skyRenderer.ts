@@ -166,11 +166,13 @@ export class ThreeSkyRenderer {
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({
       canvas,
-      antialias: true,
-      alpha: true,
+      antialias: false,
+      alpha: false,
+      depth: false,
       powerPreference: 'high-performance',
       stencil: false,
     });
+    this.renderer.autoClear = false;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     this.renderer.toneMapping = NoToneMapping;
 
