@@ -28,6 +28,7 @@ import { announceStatus } from './ui/liveRegion';
 import { activateAsyncFontStylesheets } from './utils/asyncFonts';
 import { consumeJustUpdatedFlag, startAutoUpdate } from './utils/autoUpdate';
 import { createIdleAutoHide } from './utils/idleAutoHide';
+import { startVisibilityPoller } from './utils/visibilityPoller';
 
 const STORAGE_LANG_KEY = 'tempus_lang_v1';
 const STORAGE_AUTOHIDE_KEY = 'tempus_autohide_v1';
@@ -911,16 +912,22 @@ function bootstrap(): void {
   window.addEventListener('focus', onWindowFocus);
   chromeCleanups.push(() => window.removeEventListener('focus', onWindowFocus));
 
-  const weatherRefreshTimer = window.setInterval(() => {
-    void syncWeatherForCurrentLocation();
-  }, WEATHER_REFRESH_MS);
+  chromeCleanups.push(
+    startVisibilityPoller({
+      intervalMs: WEATHER_REFRESH_MS,
+      staleAfterMs: WEATHER_REFRESH_MS,
+      getLastRunAt: () => state.weather?.fetchedAt.getTime() ?? null,
+      onPoll: () => {
+        void syncWeatherForCurrentLocation();
+      },
+    }),
+  );
 
   window.addEventListener(
     'pagehide',
     () => {
       disposed = true;
       cancelAnimationFrame(rafId);
-      clearInterval(weatherRefreshTimer);
       clearIdleTimers();
       window.clearTimeout(manualHintTimer);
       for (const cleanup of chromeCleanups) cleanup();

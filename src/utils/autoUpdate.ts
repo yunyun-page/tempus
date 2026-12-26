@@ -1,13 +1,17 @@
+import { startVisibilityPoller } from './visibilityPoller';
+
 const STORAGE_RELOADED_BUILD_KEY = 'tempus_reloaded_build_v1';
 const STORAGE_JUST_UPDATED_KEY = 'tempus_just_updated_v1';
 const DEFAULT_CHECK_INTERVAL_MS = 5 * 60 * 1000;
 const VISIBILITY_THROTTLE_MS = 30 * 1000;
+const DEFAULT_FETCH_TIMEOUT_MS = 8_000;
 
 export type UpdateStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 export interface AutoUpdateOptions {
   currentBuildId: string;
   intervalMs?: number;
+  timeoutMs?: number;
   versionUrl?: string;
   fetchImpl?: typeof fetch;
   reloadImpl?: () => void;
@@ -27,6 +31,7 @@ export function consumeJustUpdatedFlag(storage: UpdateStorage | null = safeSessi
 export async function checkForAppUpdate(options: AutoUpdateOptions): Promise<boolean> {
   const {
     currentBuildId,
+    timeoutMs = DEFAULT_FETCH_TIMEOUT_MS,
     versionUrl = '/version.json',
     fetchImpl = window.fetch.bind(window),
     reloadImpl = () => window.location.reload(),
@@ -35,14 +40,30 @@ export async function checkForAppUpdate(options: AutoUpdateOptions): Promise<boo
 
   if (!currentBuildId) return false;
 
+  const controller = new AbortController();
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => {
+      controller.abort();
+      reject(new Error('Update check timed out'));
+    }, timeoutMs);
+  });
+
   try {
     const sep = versionUrl.includes('?') ? '&' : '?';
-    const res = await fetchImpl(`${versionUrl}${sep}t=${Date.now()}`, {
-      cache: 'no-store',
-    });
+    const fetchPromise = Promise.resolve(
+      fetchImpl(`${versionUrl}${sep}t=${Date.now()}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+      }),
+    );
+    void fetchPromise.catch(() => {});
+    const res = await Promise.race([fetchPromise, timeoutPromise]);
     if (!res.ok) return false;
 
-    const data = (await res.json()) as { buildId?: unknown };
+    const jsonPromise = Promise.resolve(res.json() as Promise<{ buildId?: unknown }>);
+    void jsonPromise.catch(() => {});
+    const data = await Promise.race([jsonPromise, timeoutPromise]);
     const latestBuildId = typeof data?.buildId === 'string' ? data.buildId.trim() : '';
     if (!latestBuildId || latestBuildId === currentBuildId) return false;
 
@@ -60,6 +81,10 @@ export async function checkForAppUpdate(options: AutoUpdateOptions): Promise<boo
     return true;
   } catch {
     return false;
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
   }
 }
 
@@ -67,26 +92,21 @@ export function startAutoUpdate(options: AutoUpdateOptions): () => void {
   const intervalMs = options.intervalMs ?? DEFAULT_CHECK_INTERVAL_MS;
   const reloadImpl = options.reloadImpl ?? (() => window.location.reload());
   const storage = options.storage ?? safeSessionStorage();
-  let lastCheckAt = Date.now();
   let inFlight = false;
 
   const runCheck = () => {
     if (inFlight) return;
     inFlight = true;
-    lastCheckAt = Date.now();
     void checkForAppUpdate(options).finally(() => {
       inFlight = false;
     });
   };
 
-  const timer = window.setInterval(runCheck, intervalMs);
-
-  const onVisibilityChange = () => {
-    if (document.visibilityState !== 'visible') return;
-    if (Date.now() - lastCheckAt < VISIBILITY_THROTTLE_MS) return;
-    runCheck();
-  };
-  document.addEventListener('visibilitychange', onVisibilityChange);
+  const stopPolling = startVisibilityPoller({
+    intervalMs,
+    staleAfterMs: VISIBILITY_THROTTLE_MS,
+    onPoll: runCheck,
+  });
 
   const onPreloadError = () => {
     const marker = `preload:${options.currentBuildId}`;
@@ -102,8 +122,7 @@ export function startAutoUpdate(options: AutoUpdateOptions): () => void {
   window.addEventListener('vite:preloadError', onPreloadError);
 
   return () => {
-    window.clearInterval(timer);
-    document.removeEventListener('visibilitychange', onVisibilityChange);
+    stopPolling();
     window.removeEventListener('vite:preloadError', onPreloadError);
   };
 }
