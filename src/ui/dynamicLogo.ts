@@ -117,37 +117,67 @@ export function buildTempusLogoSvg(
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="${GRADIENT_ID}" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${gradientStart}"/><stop offset="100%" stop-color="${gradientEnd}"/></linearGradient></defs>${plate}<circle cx="32" cy="32" r="19" fill="none" stroke="${track}" stroke-width="9"/><circle cx="32" cy="32" r="19" fill="none" stroke="url(#${GRADIENT_ID})" stroke-width="9" stroke-linecap="round" stroke-dasharray="${RING_CIRCUMFERENCE.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}" transform="rotate(-90 32 32)"/></svg>`;
 }
 
+export interface UpdateDynamicLogoOptions {
+  /**
+   * Skip favicon SVG encoding and `<link rel="icon">` mutation during
+   * high-frequency transitions while leaving the favicon cache key stale
+   * so the next settled call flushes the final zenith color.
+   */
+  deferFavicon?: boolean;
+}
+
 /**
  * Keeps the header mark and `<link rel="icon">` in sync with the live
- * time/weather/sky state. The DOM is only touched when the
- * `HH:MM | condition | time band | background` key actually changes, so the
- * per-second HUD loop never rewrites the favicon within the same minute.
+ * time/weather/sky state. Header and favicon cache keys are tracked
+ * separately so zenith-only palette changes never reparse the plate-less
+ * header SVG, and favicon writes can be deferred until transitions settle.
  */
 export class DynamicBrandLogo {
-  private lastKey: string | null = null;
+  private lastHeaderKey: string | null = null;
+  private lastFaviconKey: string | null = null;
+  private faviconLink: HTMLLinkElement | null = null;
 
   constructor(private headerSlot: HTMLElement | null) {}
 
-  /** Returns true when the logo was rebuilt and written to the DOM. */
-  public update(input: DynamicLogoInput): boolean {
+  /** Returns true when either the header mark or favicon was written to the DOM. */
+  public update(input: DynamicLogoInput, options: UpdateDynamicLogoOptions = {}): boolean {
     const band = resolveLogoTimeBand(input.sunAltitudeDeg);
-    const background = input.paletteStops?.[0] ?? LOGO_DEFAULT_BACKGROUND;
-    const key = [
+    const headerKey = [
       `${String(input.hours).padStart(2, '0')}:${String(input.minutes).padStart(2, '0')}`,
       input.condition,
       band,
-      background,
     ].join('|');
-    if (key === this.lastKey) return false;
-    this.lastKey = key;
+    const background = input.paletteStops?.[0] ?? LOGO_DEFAULT_BACKGROUND;
+    const faviconKey = `${headerKey}|${background}`;
+    const deferFavicon = options.deferFavicon ?? false;
 
-    // Header mark: transparent plate-less ring over the sky. Favicon:
-    // same ring on the dark rounded plate for light browser chrome.
-    if (this.headerSlot) {
-      this.headerSlot.innerHTML = buildTempusLogoSvg(input, { withBackground: false });
+    let updated = false;
+
+    // Header mark: transparent plate-less ring over the sky.
+    if (headerKey !== this.lastHeaderKey) {
+      this.lastHeaderKey = headerKey;
+      if (this.headerSlot) {
+        this.headerSlot.innerHTML = buildTempusLogoSvg(input, { withBackground: false });
+        updated = true;
+      }
     }
-    const faviconSvg = buildTempusLogoSvg(input, { withBackground: true });
 
+    // Favicon: same ring on the dark rounded plate for light browser chrome.
+    if (!deferFavicon && faviconKey !== this.lastFaviconKey) {
+      this.lastFaviconKey = faviconKey;
+      const faviconSvg = buildTempusLogoSvg(input, { withBackground: true });
+      const link = this.getFaviconLink();
+      link.href = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(faviconSvg)}`;
+      updated = true;
+    }
+
+    return updated;
+  }
+
+  private getFaviconLink(): HTMLLinkElement {
+    if (this.faviconLink && this.faviconLink.isConnected !== false) {
+      return this.faviconLink;
+    }
     let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!link) {
       link = document.createElement('link');
@@ -155,7 +185,7 @@ export class DynamicBrandLogo {
       link.setAttribute('type', 'image/svg+xml');
       document.head.appendChild(link);
     }
-    link.href = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(faviconSvg)}`;
-    return true;
+    this.faviconLink = link;
+    return link;
   }
 }

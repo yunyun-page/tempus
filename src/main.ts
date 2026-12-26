@@ -739,6 +739,7 @@ function bootstrap(): void {
   let rafId = 0;
   let lastTs = performance.now();
   let lastHudSec = -1;
+  let wasTransitioning = false;
 
   const frame = (ts: number) => {
     const rawDt = Math.min(0.05, Math.max(0, (ts - lastTs) / 1000));
@@ -823,7 +824,11 @@ function bootstrap(): void {
     });
 
     // Update HUD smoothly (every frame during city transition or once per second)
-    if (hudDirty || timeParts.second !== lastHudSec || Math.abs(diff) > 0.002) {
+    const isTransitioning = Math.abs(diff) > 0.002;
+    const transitionSettled = wasTransitioning && !isTransitioning;
+    wasTransitioning = isTransitioning;
+
+    if (hudDirty || timeParts.second !== lastHudSec || isTransitioning || transitionSettled) {
       hudDirty = false;
       lastHudSec = timeParts.second;
       hud.update({
@@ -851,14 +856,17 @@ function bootstrap(): void {
       });
 
       // Header logo + favicon follow the effective (incl. test-override)
-      // condition; the controller rebuilds only when its key changes.
-      brandLogo.update({
-        hours: timeParts.hour,
-        minutes: timeParts.minute,
-        condition: eff.condition,
-        sunAltitudeDeg: solarElev,
-        paletteStops: sky.hexStops,
-      });
+      // condition; defer favicon encoding until hour transitions settle.
+      brandLogo.update(
+        {
+          hours: timeParts.hour,
+          minutes: timeParts.minute,
+          condition: eff.condition,
+          sunAltitudeDeg: solarElev,
+          paletteStops: sky.hexStops,
+        },
+        { deferFavicon: isTransitioning },
+      );
     }
 
     if (!disposed) {

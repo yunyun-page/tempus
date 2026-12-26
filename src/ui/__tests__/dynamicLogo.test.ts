@@ -155,4 +155,164 @@ describe('DynamicBrandLogo', () => {
     expect(logo.update(input({ minutes: 1 }))).toBe(true);
     expect(decodeURIComponent(link.href.split(',')[1])).toContain('#FDE047');
   });
+
+  function installTrackedDom() {
+    let innerHtmlValue = '';
+    let headerWrites = 0;
+    const slot = {
+      get innerHTML() {
+        return innerHtmlValue;
+      },
+      set innerHTML(val: string) {
+        headerWrites += 1;
+        innerHtmlValue = val;
+      },
+    };
+
+    let hrefValue = '';
+    let faviconWrites = 0;
+    const link: { href: string; isConnected?: boolean } = {
+      get href() {
+        return hrefValue;
+      },
+      set href(val: string) {
+        faviconWrites += 1;
+        hrefValue = val;
+      },
+    };
+
+    const querySelector = vi.fn(() => link);
+    const createElement = vi.fn(() => ({ setAttribute: () => {}, href: '' }));
+    const appendChild = vi.fn();
+
+    vi.stubGlobal('document', {
+      querySelector,
+      createElement,
+      head: { appendChild },
+    });
+
+    return {
+      slot: slot as unknown as HTMLElement,
+      link,
+      querySelector,
+      createElement,
+      appendChild,
+      getHeaderWrites: () => headerWrites,
+      getFaviconWrites: () => faviconWrites,
+    };
+  }
+
+  it('skips headerSlot.innerHTML on palette-only updates and reuses cached <link>', () => {
+    const dom = installTrackedDom();
+    const logo = new DynamicBrandLogo(dom.slot);
+
+    expect(logo.update(input())).toBe(true);
+    expect(dom.getHeaderWrites()).toBe(1);
+    expect(dom.getFaviconWrites()).toBe(1);
+    expect(dom.querySelector).toHaveBeenCalledTimes(1);
+
+    // Palette-only change updates favicon without touching headerSlot.innerHTML
+    // and without re-querying document.querySelector (even when isConnected is omitted).
+    expect(logo.update(input({ paletteStops: ['#203040'] }))).toBe(true);
+    expect(dom.getHeaderWrites()).toBe(1);
+    expect(dom.getFaviconWrites()).toBe(2);
+    expect(dom.querySelector).toHaveBeenCalledTimes(1);
+    expect(decodeURIComponent(dom.link.href.split(',')[1])).toContain('fill="#203040"');
+
+    // If the cached <link> becomes disconnected, re-query document.querySelector.
+    dom.link.isConnected = false;
+    expect(logo.update(input({ paletteStops: ['#304050'] }))).toBe(true);
+    expect(dom.getHeaderWrites()).toBe(1);
+    expect(dom.getFaviconWrites()).toBe(3);
+    expect(dom.querySelector).toHaveBeenCalledTimes(2);
+  });
+
+  it('defers favicon writes while deferFavicon is true and flushes on settle', () => {
+    const dom = installTrackedDom();
+    const logo = new DynamicBrandLogo(dom.slot);
+
+    // Initial settled render.
+    expect(logo.update(input({ paletteStops: ['#101010'] }))).toBe(true);
+    expect(dom.getHeaderWrites()).toBe(1);
+    expect(dom.getFaviconWrites()).toBe(1);
+
+    // Palette-only change while deferred: neither header nor favicon is written.
+    expect(logo.update(input({ paletteStops: ['#202020'] }), { deferFavicon: true })).toBe(false);
+    expect(dom.getHeaderWrites()).toBe(1);
+    expect(dom.getFaviconWrites()).toBe(1);
+    expect(decodeURIComponent(dom.link.href.split(',')[1])).toContain('fill="#101010"');
+
+    // Header change while deferred: header updates, favicon stays deferred.
+    expect(
+      logo.update(input({ condition: 'rain', paletteStops: ['#303030'] }), { deferFavicon: true }),
+    ).toBe(true);
+    expect(dom.getHeaderWrites()).toBe(2);
+    expect(dom.getFaviconWrites()).toBe(1);
+
+    // Return to original minute/condition with a new zenith color, then settle:
+    // lastFaviconKey stayed stale during deferral so the settled flush must write.
+    expect(
+      logo.update(input({ condition: 'clear', paletteStops: ['#404040'] }), { deferFavicon: true }),
+    ).toBe(true);
+    expect(dom.getHeaderWrites()).toBe(3);
+    expect(dom.getFaviconWrites()).toBe(1);
+
+    expect(
+      logo.update(input({ condition: 'clear', paletteStops: ['#404040'] }), { deferFavicon: false }),
+    ).toBe(true);
+    expect(dom.getHeaderWrites()).toBe(3);
+    expect(dom.getFaviconWrites()).toBe(2);
+    expect(decodeURIComponent(dom.link.href.split(',')[1])).toContain('fill="#404040"');
+
+    // Subsequent settled frame with identical state is a no-op.
+    expect(logo.update(input({ condition: 'clear', paletteStops: ['#404040'] }))).toBe(false);
+    expect(dom.getHeaderWrites()).toBe(3);
+    expect(dom.getFaviconWrites()).toBe(2);
+  });
+
+  it('bounds 120-frame transition to <= 1 header write and 1 settled favicon write', () => {
+    // 1. City switch: 120 interpolated frames with a new time/condition + 1 settle frame.
+    const cityDom = installTrackedDom();
+    const cityLogo = new DynamicBrandLogo(cityDom.slot);
+    // Establish baseline before transition.
+    cityLogo.update(input({ hours: 10, minutes: 0, condition: 'clear', paletteStops: ['#000000'] }));
+    const initialHeaderWrites = cityDom.getHeaderWrites();
+    const initialFaviconWrites = cityDom.getFaviconWrites();
+
+    for (let i = 1; i <= 120; i += 1) {
+      const hex = `#${i.toString(16).padStart(6, '0')}`;
+      cityLogo.update(
+        input({ hours: 15, minutes: 30, condition: 'cloudy', paletteStops: [hex] }),
+        { deferFavicon: true },
+      );
+    }
+    // Settle pass with final zenith color.
+    cityLogo.update(
+      input({ hours: 15, minutes: 30, condition: 'cloudy', paletteStops: ['#abcdef'] }),
+      { deferFavicon: false },
+    );
+
+    expect(cityDom.getHeaderWrites() - initialHeaderWrites).toBe(1);
+    expect(cityDom.getFaviconWrites() - initialFaviconWrites).toBe(1);
+    expect(cityDom.querySelector).toHaveBeenCalledTimes(1);
+    expect(decodeURIComponent(cityDom.link.href.split(',')[1])).toContain('fill="#abcdef"');
+
+    // 2. Time-slider drag: 120 interpolated frames with palette changes only + 1 settle frame.
+    const sliderDom = installTrackedDom();
+    const sliderLogo = new DynamicBrandLogo(sliderDom.slot);
+    sliderLogo.update(input({ paletteStops: ['#111111'] }));
+    const sliderBaseHeader = sliderDom.getHeaderWrites();
+    const sliderBaseFavicon = sliderDom.getFaviconWrites();
+
+    for (let i = 1; i <= 120; i += 1) {
+      const hex = `#${(i + 128).toString(16).padStart(6, '0')}`;
+      sliderLogo.update(input({ paletteStops: [hex] }), { deferFavicon: true });
+    }
+    sliderLogo.update(input({ paletteStops: ['#fedcba'] }), { deferFavicon: false });
+
+    expect(sliderDom.getHeaderWrites() - sliderBaseHeader).toBe(0);
+    expect(sliderDom.getFaviconWrites() - sliderBaseFavicon).toBe(1);
+    expect(sliderDom.querySelector).toHaveBeenCalledTimes(1);
+    expect(decodeURIComponent(sliderDom.link.href.split(',')[1])).toContain('fill="#fedcba"');
+  });
 });
