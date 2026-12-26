@@ -58,6 +58,16 @@ float cloudDensity(vec2 puv) {
   return low * 0.62 + mid * 0.34 + high * 0.20;
 }
 
+float cloudShadowDensity(vec2 puv) {
+  vec2 morph = vec2(uWarpClock * 0.0035, uWarpClock * 0.0021);
+  float low = fbm3(puv * 0.72 + uWindOffset * 1.4 + morph + uCloudSeed);
+  float mid = fbm2(puv * 1.9 + uWindOffset * 0.9 + vec2(1.9, 4.2) + uCloudSeed * 1.3);
+  // Add expected mean of dropped octaves (low 4-5, mid 3-5, full high layer)
+  // so (dens - densLight) stays zero-centered:
+  // 0.62 * (0.5 * 3/32) + 0.34 * (0.5 * 7/32) + 0.20 * (0.5 * 31/32) = 0.163125
+  return low * 0.62 + mid * 0.34 + 0.163125;
+}
+
 void main() {
   if (uOpacity < 0.003) discard;
 
@@ -94,7 +104,7 @@ void main() {
   vec2 lightPlane = lightDir.xz;
   float lpLen = length(lightPlane);
   lightPlane = lpLen > 0.001 ? lightPlane / lpLen : vec2(0.0, 1.0);
-  float densLight = cloudDensity(cloudUV + lightPlane * 0.30);
+  float densLight = cloudShadowDensity(cloudUV + lightPlane * 0.30);
   float facing = clamp((dens - densLight) * 2.2, 0.0, 1.0);
   float shadowed = clamp((densLight - dens) * 2.2, 0.0, 1.0);
 
@@ -111,10 +121,6 @@ void main() {
   // Heavy weather darkens the underside (rain/storm banks).
   base *= 1.0 - uCloudShade * cov * (1.0 - facing);
   base *= 1.0 - shadowed * 0.35;
-
-  // Overcast daylight desaturates the deck toward cool grey.
-  float litLum = dot(litCol, vec3(0.299, 0.587, 0.114));
-  litCol = mix(litCol, vec3(litLum) * vec3(0.94, 1.0, 1.08), uOvercast * 0.5 * dayF);
 
   vec3 warm = mix(vec3(1.0, 0.38, 0.16), vec3(1.0, 0.72, 0.42), dayF);
   vec3 col = base

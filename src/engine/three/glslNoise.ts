@@ -28,6 +28,30 @@ float fbm(vec2 p) {
   }
   return v;
 }
+
+float fbm2(vec2 p) {
+  float v = 0.0;
+  float amp = 0.5;
+  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 2; i++) {
+    v += amp * vnoise(p);
+    p = rot * p * 2.03 + vec2(11.3, 7.7);
+    amp *= 0.5;
+  }
+  return v;
+}
+
+float fbm3(vec2 p) {
+  float v = 0.0;
+  float amp = 0.5;
+  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 3; i++) {
+    v += amp * vnoise(p);
+    p = rot * p * 2.03 + vec2(11.3, 7.7);
+    amp *= 0.5;
+  }
+  return v;
+}
 `;
 
 /**

@@ -60,7 +60,7 @@ describe('stepCloudOpacity', () => {
 describe('CLOUD_FRAGMENT_SHADER early discards', () => {
   const mainBody = CLOUD_FRAGMENT_SHADER.slice(CLOUD_FRAGMENT_SHADER.indexOf('void main()'));
   const firstDensityIdx = mainBody.indexOf('cloudDensity(');
-  const secondDensityIdx = mainBody.indexOf('cloudDensity(', firstDensityIdx + 1);
+  const shadowDensityIdx = mainBody.indexOf('cloudShadowDensity(');
 
   it('discards on uOpacity < 0.003 before ray projection or cloudDensity', () => {
     const opacityDiscardIdx = mainBody.indexOf('if (uOpacity < 0.003) discard;');
@@ -76,16 +76,39 @@ describe('CLOUD_FRAGMENT_SHADER early discards', () => {
     expect(maxAlphaDiscardIdx).toBeLessThan(firstDensityIdx);
   });
 
-  it('discards on coverage alpha < 0.003 between the first and second cloudDensity calls', () => {
+  it('discards on coverage alpha < 0.003 between cloudDensity and cloudShadowDensity calls', () => {
     const alphaDiscardIdx = mainBody.indexOf('if (a < 0.003) discard;');
     expect(firstDensityIdx).toBeGreaterThan(-1);
-    expect(secondDensityIdx).toBeGreaterThan(firstDensityIdx);
+    expect(shadowDensityIdx).toBeGreaterThan(firstDensityIdx);
     expect(alphaDiscardIdx).toBeGreaterThan(firstDensityIdx);
-    expect(alphaDiscardIdx).toBeLessThan(secondDensityIdx);
+    expect(alphaDiscardIdx).toBeLessThan(shadowDensityIdx);
   });
 
-  it('removes any trailing discard after the second cloudDensity call', () => {
-    const trailingDiscardIdx = mainBody.indexOf('discard;', secondDensityIdx);
+  it('removes any trailing discard after the cloudShadowDensity call', () => {
+    const trailingDiscardIdx = mainBody.indexOf('discard;', shadowDensityIdx);
     expect(trailingDiscardIdx).toBe(-1);
+  });
+
+  it('calls cloudDensity once and cloudShadowDensity once in main', () => {
+    expect(mainBody.match(/\bcloudDensity\(/g)).toHaveLength(1);
+    expect(mainBody.match(/\bcloudShadowDensity\(/g)).toHaveLength(1);
+  });
+
+  it('omits the high layer in cloudShadowDensity and uses lower-octave fbm helpers', () => {
+    const shadowFnMatch = CLOUD_FRAGMENT_SHADER.match(
+      /float cloudShadowDensity\(vec2 puv\)\s*\{[\s\S]*?\n\}/,
+    );
+    expect(shadowFnMatch).not.toBeNull();
+    const shadowFnCode = shadowFnMatch![0].replace(/\/\/.*$/gm, '');
+    expect(shadowFnCode).toContain('fbm3(');
+    expect(shadowFnCode).toContain('fbm2(');
+    expect(shadowFnCode).not.toContain('fbm(');
+    expect(shadowFnCode).not.toContain('high');
+    expect(shadowFnCode).not.toContain('3.4');
+    expect(shadowFnCode).toContain('0.163125');
+  });
+
+  it('removes the unused litLum dead code', () => {
+    expect(CLOUD_FRAGMENT_SHADER).not.toContain('litLum');
   });
 });
