@@ -1,8 +1,20 @@
 import type { InterpolatedSky, WeatherCondition } from '../engine/skyPalette';
 import { formatHourToHM, type LocalTimeParts } from '../engine/solar';
-import type { LocationInfo, WeatherSnapshot } from '../engine/weatherService';
+import {
+  mapWmoCode,
+  type HourlyForecastPoint,
+  type LocationInfo,
+  type WeatherSnapshot,
+} from '../engine/weatherService';
+import type { PrecipNowcastSummary } from '../engine/precipNowcast';
+import { roundNowcastMinutes } from '../engine/precipNowcast';
 import { I18N, type Lang } from './i18n';
 import { announceStatus } from './liveRegion';
+import { weatherIconSrc, weatherIconStaticSrc } from './weatherIcon';
+
+function mapConditionForHour(wmoCode: number): WeatherCondition {
+  return mapWmoCode(Math.trunc(wmoCode)).condition;
+}
 
 export interface HudUpdateInput {
   lang: Lang;
@@ -26,6 +38,20 @@ export interface HudUpdateInput {
   engineLoading?: boolean;
   /** True while #sky-canvas is opaque and covering #sky-gradient. */
   skyCanvasReady?: boolean;
+  /** True when the shown snapshot came from persisted localStorage cache. */
+  weatherCached?: boolean;
+  /** Effective reduced-motion flag (uses static icon variants + stops strip autoplay). */
+  reducedMotion?: boolean;
+  /** Up to 24 upcoming hourly points (already sliced around the current hour). */
+  upcomingHours?: HourlyForecastPoint[];
+  /** Short-range precipitation summary computed from minutely_15. */
+  nowcast?: PrecipNowcastSummary | null;
+  /** Selected hour for forecast preview (null = live/now). */
+  selectedForecastHour?: number | null;
+}
+
+export interface HudHooks {
+  onSelectForecastHour?: (hour: number | null) => void;
 }
 
 interface SwatchNode {
@@ -52,8 +78,14 @@ export class HudController {
   private swatchNodes: SwatchNode[] = [];
   private copyTimers = new WeakMap<HTMLButtonElement, number>();
   private elCache = new Map<string, HTMLElement | null>();
+  private lastDetailKey = '';
+  private lastForecastKey = '';
+  private lastNowcastText = '';
+  private readonly hooks: HudHooks;
+  private forecastStripClickHandler: ((e: Event) => void) | null = null;
 
-  constructor() {
+  constructor(hooks: HudHooks = {}) {
+    this.hooks = hooks;
     // Click-to-copy for the live HEX swatches (one delegated listener).
     document.getElementById('hud-swatches')?.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement | null)?.closest?.(
@@ -61,6 +93,21 @@ export class HudController {
       ) as HTMLButtonElement | null;
       if (btn) this.copySwatch(btn);
     });
+    this.bindForecastStrip();
+  }
+
+  private bindForecastStrip(): void {
+    const strip = document.getElementById('hud-forecast-strip');
+    if (!strip) return;
+    this.forecastStripClickHandler = (e: Event) => {
+      const target = e.target as HTMLElement | null;
+      const btn = target?.closest?.('[data-forecast-hour]') as HTMLButtonElement | null;
+      if (!btn) return;
+      const raw = btn.dataset.forecastHour;
+      if (raw === 'now') this.hooks.onSelectForecastHour?.(null);
+      else if (raw !== undefined) this.hooks.onSelectForecastHour?.(Number(raw));
+    };
+    strip.addEventListener('click', this.forecastStripClickHandler);
   }
 
   /** Static HUD elements are resolved once instead of scanning the DOM per update. */
@@ -167,7 +214,14 @@ export class HudController {
 
     const weatherGrid = this.el('hud-weather-grid');
     if (weatherGrid) {
-      const columns: Array<{ label: string; value: string; mono?: boolean }> = [
+      const conditionIsDay = input.weather ? input.weather.isDay : true;
+      const conditionIcon =
+        input.weather && !input.isTestMode
+          ? input.reducedMotion
+            ? weatherIconStaticSrc(input.effectiveCondition, conditionIsDay)
+            : weatherIconSrc(input.effectiveCondition, conditionIsDay)
+          : null;
+      const columns: Array<{ label: string; value: string; mono?: boolean; icon?: string | null }> = [
         {
           label: pack.tempGridLabel,
           value: input.weather ? `${Math.round(input.weather.temperatureC)}°C` : '—',
@@ -180,6 +234,7 @@ export class HudController {
             : input.isTestMode
               ? pack.conditions[input.effectiveCondition]
               : input.weather.label[input.lang],
+          icon: conditionIcon,
         },
         {
           label: pack.windLabel,
@@ -201,7 +256,9 @@ export class HudController {
           mono: true,
         });
       }
-      const gridKey = columns.map((c) => `${c.label}=${c.value}`).join('|') + `|${input.lang}`;
+      const gridKey =
+        columns.map((c) => `${c.label}=${c.value}=${c.icon ?? ''}`).join('|') +
+        `|${input.lang}|${input.reducedMotion ? 'r' : 'a'}`;
       if (gridKey !== this.lastGridKey) {
         this.lastGridKey = gridKey;
         this.renderWeatherGrid(weatherGrid, columns);
@@ -215,6 +272,11 @@ export class HudController {
       this.syncSwatches(input.sky.hexStops);
     }
 
+    // 5. Nowcast hint, extended detail metrics, and hourly forecast strip (Track B)
+    this.renderNowcast(input, pack);
+    this.renderDetailGrid(input, pack);
+    this.renderForecastStrip(input, pack);
+
     // 6. Sync Status (test mode is shown on the weather button itself)
     const syncLabel = this.el('hud-sync-label');
     let syncTimeStr = '';
@@ -226,6 +288,9 @@ export class HudController {
     if (syncLabel) {
       let nextSyncText: string;
       let nextSyncState: 'loading' | 'error' | undefined;
+      const liveLabel = input.weatherCached
+        ? pack.syncCached(syncTimeStr)
+        : pack.syncLive(syncTimeStr);
       if (input.engineLoading) {
         nextSyncText = pack.engineLoadingLabel;
         nextSyncState = 'loading';
@@ -234,10 +299,10 @@ export class HudController {
         nextSyncState = 'error';
       } else if (input.weather) {
         if (input.weatherFailed) {
-          nextSyncText = `${pack.syncLive(syncTimeStr)} · !`;
+          nextSyncText = `${liveLabel} · !`;
           nextSyncState = 'error';
         } else {
-          nextSyncText = pack.syncLive(syncTimeStr);
+          nextSyncText = liveLabel;
           nextSyncState = undefined;
         }
       } else {
@@ -285,16 +350,145 @@ export class HudController {
     return `${precipitationMm.toFixed(1)} mm`;
   }
 
+  /** Short-range precipitation hint ("비 15분 뒤 그침") from minutely_15. */
+  private renderNowcast(input: HudUpdateInput, pack: (typeof I18N)[Lang]): void {
+    const el = this.el('hud-nowcast');
+    if (!el) return;
+    let text: string | null = null;
+    if (!input.isTestMode && input.nowcast && !input.weatherFailed) {
+      const { isRaining, startsInMin, stopsInMin } = input.nowcast;
+      if (isRaining) {
+        text = stopsInMin === null
+          ? pack.nowcastContinues
+          : pack.nowcastStops(roundNowcastMinutes(stopsInMin));
+      } else if (startsInMin !== null) {
+        text = pack.nowcastStarts(roundNowcastMinutes(startsInMin));
+      }
+    }
+    const nextText = text ?? '';
+    if (nextText !== this.lastNowcastText) {
+      this.lastNowcastText = nextText;
+      el.textContent = nextText;
+      el.classList.toggle('hidden', nextText === '');
+    }
+  }
+
+  /** Extended current metrics (feels-like, humidity, pressure, gusts, UV...). */
+  private renderDetailGrid(input: HudUpdateInput, pack: (typeof I18N)[Lang]): void {
+    const grid = this.el('hud-detail-grid');
+    if (!grid) return;
+    const w = input.weather;
+    const columns: Array<{ label: string; value: string }> = [];
+    if (!input.isTestMode && w) {
+      if (typeof w.apparentTemperatureC === 'number') {
+        columns.push({ label: pack.detailFeelsLikeLabel, value: `${Math.round(w.apparentTemperatureC)}°C` });
+      }
+      if (typeof w.relativeHumidityPct === 'number') {
+        columns.push({ label: pack.detailHumidityLabel, value: `${Math.round(w.relativeHumidityPct)}%` });
+      }
+      if (typeof w.dewPointC === 'number') {
+        columns.push({ label: pack.detailDewPointLabel, value: `${Math.round(w.dewPointC)}°C` });
+      }
+      if (typeof w.pressureHpa === 'number') {
+        columns.push({ label: pack.detailPressureLabel, value: `${Math.round(w.pressureHpa)} hPa` });
+      }
+      if (typeof w.windGustMs === 'number') {
+        columns.push({ label: pack.detailGustLabel, value: `${w.windGustMs.toFixed(1)} ${pack.windUnit}` });
+      }
+      if (typeof w.uvIndex === 'number') {
+        columns.push({ label: pack.detailUvLabel, value: `${w.uvIndex.toFixed(1)}` });
+      }
+      if (typeof w.visibilityM === 'number') {
+        columns.push({ label: pack.detailVisibilityLabel, value: `${(w.visibilityM / 1000).toFixed(1)} km` });
+      }
+    }
+    const key = columns.map((c) => `${c.label}=${c.value}`).join('|') + `|${input.lang}`;
+    if (key !== this.lastDetailKey) {
+      this.lastDetailKey = key;
+      if (columns.length === 0) {
+        grid.innerHTML = '';
+        grid.classList.toggle('hidden', true);
+      } else {
+        grid.setAttribute('aria-label', pack.detailsRegionLabel);
+        grid.innerHTML = columns
+          .map(
+            (col) =>
+              `<div class="weather-detail-cell"><dt class="weather-mini-label">${col.label}</dt><dd class="weather-mini-value font-mono">${col.value}</dd></div>`,
+          )
+          .join('');
+        grid.classList.toggle('hidden', false);
+      }
+    }
+  }
+
+  /** 24h hourly forecast strip with click-to-preview; hidden in test mode/offline. */
+  private renderForecastStrip(input: HudUpdateInput, pack: (typeof I18N)[Lang]): void {
+    const region = this.el('hud-forecast-region');
+    const strip = this.el('hud-forecast-strip');
+    if (!region || !strip) return;
+    const hours = input.isTestMode || input.weatherFailed ? [] : (input.upcomingHours ?? []);
+    if (hours.length === 0) {
+      if (this.lastForecastKey !== 'hidden') {
+        this.lastForecastKey = 'hidden';
+        strip.innerHTML = '';
+        region.classList.toggle('hidden', true);
+      }
+      return;
+    }
+
+    const titleEl = this.el('hud-forecast-title');
+    if (titleEl) this.setText('hud-forecast-title', pack.forecastRegionLabel);
+    strip.setAttribute('aria-label', pack.forecastHourLabel);
+    region.classList.toggle('hidden', false);
+
+    const selected = input.selectedForecastHour ?? null;
+    const iconBase = input.reducedMotion ? 'static' : 'anim';
+    const key =
+      `${input.lang}|${selected ?? 'now'}|${iconBase}|` +
+      hours.map((h) => `${h.hour}:${Math.round(h.temperatureC)}:${h.precipitationProbability}:${h.weatherCode}:${h.isDay}`).join(',');
+    if (key === this.lastForecastKey) return;
+    this.lastForecastKey = key;
+
+    const nowBtn = `<button type="button" class="forecast-chip forecast-chip-now" data-forecast-hour="now" aria-pressed="${selected === null}" data-selected="${selected === null}"><span class="forecast-chip-hour">${pack.forecastNowLabel}</span></button>`;
+    const chips = hours
+      .map((h) => {
+        const mapped = mapConditionForHour(h.weatherCode);
+        const src = input.reducedMotion
+          ? weatherIconStaticSrc(mapped, h.isDay)
+          : weatherIconSrc(mapped, h.isDay);
+        const isSelected = selected === h.hour;
+        const hourLabel = `${String(h.hour).padStart(2, '0')}:00`;
+        const pop = h.precipitationProbability >= 10 ? `<span class="forecast-chip-pop">${Math.round(h.precipitationProbability)}%</span>` : '';
+        const aria = `${hourLabel} ${pack.conditions[mapped]} ${Math.round(h.temperatureC)}°C${h.precipitationProbability >= 10 ? ` ${Math.round(h.precipitationProbability)}%` : ''}`;
+        return `<button type="button" class="forecast-chip" data-forecast-hour="${h.hour}" data-selected="${isSelected}" aria-pressed="${isSelected}" aria-label="${aria}"><span class="forecast-chip-hour">${hourLabel}</span><img class="forecast-chip-icon" src="${src}" alt="" width="24" height="24" loading="lazy" decoding="async" /><span class="forecast-chip-temp">${Math.round(h.temperatureC)}°</span>${pop}</button>`;
+      })
+      .join('');
+    strip.innerHTML = nowBtn + chips;
+
+    // Accessibility hint: describe the current preview selection.
+    const hint = this.el('hud-forecast-hint');
+    if (hint) {
+      let hintText = '';
+      if (selected !== null) {
+        const pt = hours.find((h) => h.hour === selected);
+        hintText = `${String(selected).padStart(2, '0')}:00${pt ? ` · ${Math.round(pt.temperatureC)}°C ${pack.conditions[mapConditionForHour(pt.weatherCode)]}` : ''}`;
+      }
+      if (hint.textContent !== hintText) hint.textContent = hintText;
+    }
+  }
+
   private renderWeatherGrid(
     grid: HTMLElement,
-    columns: Array<{ label: string; value: string; mono?: boolean }>,
+    columns: Array<{ label: string; value: string; mono?: boolean; icon?: string | null }>,
   ): void {
     // Labels/values are own-pack or numeric strings only (no external text).
     grid.innerHTML = columns
-      .map(
-        (col) =>
-          `<div class="weather-mini-cell"><dt class="weather-mini-label">${col.label}</dt><dd class="weather-mini-value${col.mono ? ' font-mono' : ''}">${col.value}</dd></div>`,
-      )
+      .map((col) => {
+        const icon = col.icon
+          ? `<img class="weather-mini-icon" src="${col.icon}" alt="" width="22" height="22" loading="lazy" decoding="async" aria-hidden="true" />`
+          : '';
+        return `<div class="weather-mini-cell"><dt class="weather-mini-label">${col.label}</dt><dd class="weather-mini-value${col.mono ? ' font-mono' : ''}">${icon}${col.value}</dd></div>`;
+      })
       .join('');
   }
 

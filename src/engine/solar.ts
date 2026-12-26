@@ -11,20 +11,27 @@ export interface LocalTimeParts {
   tzAbbr: string;
 }
 
-const TZ_ABBR_MAP: Record<string, string> = {
-  'Asia/Seoul': 'KST',
-  'Asia/Tokyo': 'JST',
-  'Asia/Singapore': 'SGT',
-  'Australia/Sydney': 'AEDT',
-  'Asia/Dubai': 'GST',
-  'Africa/Cairo': 'EET',
-  'Europe/London': 'GMT',
-  'Europe/Paris': 'CET',
-  'Atlantic/Reykjavik': 'GMT',
-  'America/New_York': 'EST',
-  'America/Los_Angeles': 'PST',
-  'America/Sao_Paulo': 'BRT',
-  UTC: 'UTC',
+/**
+ * Standard/daylight abbreviations for the bundled city zones. Intl short zone
+ * names vary by locale (en-GB gives GMT-4 for New York, en-US gives GMT+9 for
+ * Seoul), so we keep explicit abbreviations and pick std/dst from the actual
+ * offset gap between January and July for that IANA zone.
+ */
+const TZ_ABBR_MAP: Record<string, { std: string; dst: string }> = {
+  'Asia/Seoul': { std: 'KST', dst: 'KST' },
+  'Asia/Tokyo': { std: 'JST', dst: 'JST' },
+  'Asia/Singapore': { std: 'SGT', dst: 'SGT' },
+  'Australia/Sydney': { std: 'AEST', dst: 'AEDT' },
+  'Asia/Dubai': { std: 'GST', dst: 'GST' },
+  'Africa/Cairo': { std: 'EET', dst: 'EEST' },
+  'Europe/London': { std: 'GMT', dst: 'BST' },
+  'Europe/Paris': { std: 'CET', dst: 'CEST' },
+  'Atlantic/Reykjavik': { std: 'GMT', dst: 'GMT' },
+  'America/New_York': { std: 'EST', dst: 'EDT' },
+  'America/Los_Angeles': { std: 'PST', dst: 'PDT' },
+  'America/Sao_Paulo': { std: 'BRT', dst: 'BRT' },
+  UTC: { std: 'UTC', dst: 'UTC' },
+  'Etc/UTC': { std: 'UTC', dst: 'UTC' },
 };
 
 interface TzFormatters {
@@ -32,6 +39,82 @@ interface TzFormatters {
   dateKo: Intl.DateTimeFormat;
   dateEn: Intl.DateTimeFormat;
   meta: Intl.DateTimeFormat;
+  offset: Intl.DateTimeFormat | null;
+  shortName: Intl.DateTimeFormat | null;
+}
+
+const tzAbbrCache = new Map<string, string>();
+
+/** Offset in minutes for a zone at a given instant (via Intl longOffset). */
+function getZoneOffsetMinutes(timeZone: string, date: Date): number | null {
+  try {
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      timeZoneName: 'longOffset',
+    });
+    const part = fmt.formatToParts(date).find((p) => p.type === 'timeZoneName')?.value ?? '';
+    // e.g. "GMT+09:00", "GMT-04:00", "GMT"
+    const m = part.match(/GMT([+-])(\d{1,2})(?::(\d{2}))?/);
+    if (!m) return part === 'GMT' ? 0 : null;
+    const sign = m[1] === '-' ? -1 : 1;
+    const hours = Number(m[2]);
+    const minutes = Number(m[3] ?? '0');
+    return sign * (hours * 60 + minutes);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve the zone abbreviation for a zone at a given date, honouring DST.
+ * For zones not in TZ_ABBR_MAP, falls back to the locale short name
+ * (preferring en-GB letters like BST/CEST, else GMT±N).
+ */
+export function getTzAbbreviation(timeZone: string, date: Date): string {
+  const monthKey = `${date.getUTCFullYear()}-${date.getUTCMonth()}`;
+  const cacheKey = `${timeZone}|${monthKey}`;
+  const cached = tzAbbrCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+
+  let abbr = '';
+  const entry = TZ_ABBR_MAP[timeZone];
+  if (entry) {
+    let useDst = false;
+    if (entry.std !== entry.dst) {
+      const year = date.getUTCFullYear();
+      const jan = getZoneOffsetMinutes(timeZone, new Date(Date.UTC(year, 0, 15, 12)));
+      const jul = getZoneOffsetMinutes(timeZone, new Date(Date.UTC(year, 6, 15, 12)));
+      const now = getZoneOffsetMinutes(timeZone, date);
+      if (jan !== null && jul !== null && now !== null) {
+        useDst = now > Math.min(jan, jul);
+      }
+    }
+    abbr = useDst ? entry.dst : entry.std;
+  } else {
+    // Unknown zone: try en-GB short name, then en-US, else UTC offset text.
+    for (const locale of ['en-GB', 'en-US']) {
+      try {
+        const part = new Intl.DateTimeFormat(locale, {
+          timeZone,
+          timeZoneName: 'short',
+        })
+          .formatToParts(date)
+          .find((p) => p.type === 'timeZoneName')?.value;
+        if (part) {
+          abbr = part;
+          if (/^[A-Z]{2,5}$/.test(part)) break;
+        }
+      } catch {
+        // try next
+      }
+    }
+  }
+
+  const result = abbr || 'UTC';
+  // Bound cache growth (zone × month pairs only; small in practice).
+  if (tzAbbrCache.size > 512) tzAbbrCache.clear();
+  tzAbbrCache.set(cacheKey, result);
+  return result;
 }
 
 const WEEKDAY_SHORT_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
@@ -74,6 +157,8 @@ function getFormatters(timeZone: string): TzFormatters | null {
         month: '2-digit',
         day: '2-digit',
       }),
+      offset: null,
+      shortName: null,
     };
     formatterCache.set(timeZone, formatters);
     return formatters;
@@ -86,7 +171,7 @@ export function getLocalTimeParts(date: Date, timeZone: string): LocalTimeParts 
   let hour = date.getHours();
   let minute = date.getMinutes();
   let second = date.getSeconds();
-  let tzAbbr = TZ_ABBR_MAP[timeZone] ?? '';
+  let intlTzAbbr = '';
   let dateKo = '';
   let dateEn = '';
   let metaDate = '';
@@ -97,7 +182,7 @@ export function getLocalTimeParts(date: Date, timeZone: string): LocalTimeParts 
       if (part.type === 'hour') hour = Number(part.value) % 24;
       if (part.type === 'minute') minute = Number(part.value);
       if (part.type === 'second') second = Number(part.value);
-      if (part.type === 'timeZoneName' && !tzAbbr) tzAbbr = part.value;
+      if (part.type === 'timeZoneName' && part.value) intlTzAbbr = part.value;
     }
     dateKo = formatters.dateKo.format(date);
     dateEn = formatters.dateEn.format(date);
@@ -120,6 +205,8 @@ export function getLocalTimeParts(date: Date, timeZone: string): LocalTimeParts 
     metaDate = `${date.getFullYear()}. ${pad(date.getMonth() + 1)}. ${pad(date.getDate())} ${WEEKDAY_SHORT_EN[date.getDay()]}`;
   }
 
+  // Prefer the DST-aware abbreviation table; fall back to Intl's short name.
+  const tzAbbr = getTzAbbreviation(timeZone, date) || intlTzAbbr || '';
   const hourFloat = hour + minute / 60 + second / 3600;
   const formattedHM = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
   const formattedS = String(second).padStart(2, '0');

@@ -84,7 +84,40 @@ function setCachedWeather(key: string, snapshot: WeatherSnapshot): void {
   weatherCache.set(key, { snapshot, cachedAt: Date.now() });
 }
 
-export interface WeatherSnapshot {
+/** One hourly forecast point in the location's local time. */
+export interface HourlyForecastPoint {
+  /** Local hour of day (0..23) in the location's timezone. */
+  hour: number;
+  /** Local date (YYYY-MM-DD) so day boundaries can be told apart. */
+  dateKey: string;
+  temperatureC: number;
+  precipitationProbability: number; // 0..100
+  precipitationMm: number;
+  weatherCode: number;
+  cloudCover: number; // 0..100
+  windSpeedMs: number;
+  isDay: boolean;
+}
+
+/** One 15-minute precipitation nowcast point (mm). */
+export interface NowcastPoint {
+  /** Minutes from the snapshot's fetchedAt (rounded), can be <= 0 for the current slot. */
+  offsetMin: number;
+  precipitationMm: number;
+}
+
+/** Extra current-observation fields (all optional so snapshots stay partial-safe). */
+export interface WeatherDetailMetrics {
+  apparentTemperatureC?: number;
+  relativeHumidityPct?: number;
+  dewPointC?: number;
+  pressureHpa?: number;
+  windGustMs?: number;
+  uvIndex?: number;
+  visibilityM?: number;
+}
+
+export interface WeatherSnapshot extends WeatherDetailMetrics {
   condition: WeatherCondition;
   intensity: WeatherIntensity;
   label: { ko: string; en: string };
@@ -101,6 +134,12 @@ export interface WeatherSnapshot {
   sunsetHour: number;
   timeZone: string;
   fetchedAt: Date;
+  /** UTC offset in seconds reported by the API for the queried coordinates. */
+  utcOffsetSeconds?: number;
+  /** Hourly forecast starting at the first hour of the local day (up to 48 points). */
+  hourly?: HourlyForecastPoint[];
+  /** 15-minute precipitation nowcast starting near the current quarter-hour. */
+  nowcast15?: NowcastPoint[];
 }
 
 export function mapWmoCode(code: number): WmoMapping {
@@ -176,6 +215,31 @@ function numOr(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
+/**
+ * Slice the hourly forecast to the next `count` points starting at the
+ * location's current local hour (falls back to the first point when the
+ * current hour is missing).
+ */
+export function sliceUpcomingHours(
+  hourly: readonly HourlyForecastPoint[] | undefined,
+  nowMs: number,
+  utcOffsetSeconds: number | undefined,
+  count = 24,
+): HourlyForecastPoint[] {
+  if (!hourly || hourly.length === 0) return [];
+  const offset = utcOffsetSeconds ?? -new Date(nowMs).getTimezoneOffset() * 60;
+  const localDate = new Date(nowMs + offset * 1000);
+  if (Number.isNaN(localDate.getTime())) return hourly.slice(0, count);
+  const month = String(localDate.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(localDate.getUTCDate()).padStart(2, '0');
+  const todayKey = `${localDate.getUTCFullYear()}-${month}-${day}`;
+  const currentHour = localDate.getUTCHours();
+  let start = hourly.findIndex((p) => p.dateKey === todayKey && p.hour === currentHour);
+  if (start < 0) start = hourly.findIndex((p) => p.dateKey === todayKey && p.hour > currentHour);
+  if (start < 0) start = 0;
+  return hourly.slice(start, start + count);
+}
+
 export function locationFromCity(
   city: CityPreset,
   options?: { source?: LocationInfo['source']; isCurrentLocation?: boolean },
@@ -197,6 +261,74 @@ function parseIsoHour(iso?: string): number | null {
   const match = iso.match(/T(\d{2}):(\d{2})/);
   if (!match) return null;
   return Number(match[1]) + Number(match[2]) / 60;
+}
+
+/**
+ * Open-Meteo `timeformat=unixtime` values are UTC epoch seconds; add the
+ * location's UTC offset to get the local hour of day (including DST offset).
+ */
+function parseEpochHour(value: unknown, utcOffsetSeconds?: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  if (utcOffsetSeconds === undefined) return null;
+  const localMs = (value + utcOffsetSeconds) * 1000;
+  if (!Number.isFinite(localMs)) return null;
+  const date = new Date(localMs);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.getUTCHours() + date.getUTCMinutes() / 60 + date.getUTCSeconds() / 3600;
+}
+
+function parseHourlyForecast(
+  hourly: unknown,
+  utcOffsetSeconds: number | undefined,
+  fetchedAt: Date,
+): HourlyForecastPoint[] {
+  if (!hourly || typeof hourly !== 'object') return [];
+  const h = hourly as Record<string, unknown>;
+  const times = Array.isArray(h.time) ? h.time : [];
+  if (times.length === 0) return [];
+  const offset = utcOffsetSeconds ?? -fetchedAt.getTimezoneOffset() * 60;
+  const num = (arr: unknown, i: number, fallback: number): number =>
+    Array.isArray(arr) ? numOr(arr[i], fallback) : fallback;
+  const points: HourlyForecastPoint[] = [];
+  for (let i = 0; i < times.length; i += 1) {
+    const epoch = times[i];
+    if (typeof epoch !== 'number' || !Number.isFinite(epoch)) continue;
+    const date = new Date((epoch + offset) * 1000);
+    if (Number.isNaN(date.getTime())) continue;
+    const hour = date.getUTCHours();
+    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(date.getUTCDate()).padStart(2, '0');
+    const code = Math.trunc(num(h.weather_code, i, 0));
+    points.push({
+      hour,
+      dateKey: `${date.getUTCFullYear()}-${month}-${day}`,
+      temperatureC: num(h.temperature_2m, i, 15),
+      precipitationProbability: num(h.precipitation_probability, i, 0),
+      precipitationMm: num(h.precipitation, i, 0),
+      weatherCode: code,
+      cloudCover: num(h.cloud_cover, i, 0),
+      windSpeedMs: num(h.wind_speed_10m, i, 2),
+      isDay: num(h.is_day, i, 1) === 1,
+    });
+  }
+  return points.slice(0, 48);
+}
+
+function parseNowcast15(minutely: unknown, fetchedAt: Date): NowcastPoint[] {
+  if (!minutely || typeof minutely !== 'object') return [];
+  const m = minutely as Record<string, unknown>;
+  const times = Array.isArray(m.time) ? m.time : [];
+  const precip = Array.isArray(m.precipitation) ? m.precipitation : [];
+  if (times.length === 0) return [];
+  const baseMs = fetchedAt.getTime();
+  const points: NowcastPoint[] = [];
+  for (let i = 0; i < times.length && i < precip.length; i += 1) {
+    const epoch = times[i];
+    if (typeof epoch !== 'number' || !Number.isFinite(epoch)) continue;
+    const offsetMin = Math.round((epoch * 1000 - baseMs) / 60_000);
+    points.push({ offsetMin, precipitationMm: numOr(precip[i], 0) });
+  }
+  return points.slice(0, 48);
 }
 
 export function formatPlaceName(
@@ -523,10 +655,15 @@ export async function fetchLiveWeather(
       `?latitude=${encodeURIComponent(lat.toFixed(4))}` +
       `&longitude=${encodeURIComponent(lon.toFixed(4))}` +
       `&current=temperature_2m,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m,precipitation,rain,snowfall,is_day` +
+      `,apparent_temperature,relative_humidity_2m,dew_point_2m,pressure_msl,wind_gusts_10m,uv_index,visibility` +
       `&daily=sunrise,sunset` +
+      `&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,cloud_cover,wind_speed_10m,is_day` +
+      `&minutely_15=precipitation` +
       `&wind_speed_unit=ms` +
       `&timezone=auto` +
-      `&forecast_days=1`;
+      `&forecast_days=2` +
+      `&forecast_minutely_15=48` +
+      `&timeformat=unixtime`;
 
     const res = await fetchWithTimeout(url, 10_000);
     if (!res.ok) {
@@ -537,9 +674,19 @@ export async function fetchLiveWeather(
     const wmoCode = Math.trunc(numOr(cur.weather_code, 0));
     const mapped = mapWmoCode(wmoCode);
 
-    const sunriseHour = parseIsoHour(data.daily?.sunrise?.[0]) ?? 6.78;
-    const sunsetHour = parseIsoHour(data.daily?.sunset?.[0]) ?? 18.37;
+    const utcOffsetSeconds = Number.isFinite(data.utc_offset_seconds)
+      ? Number(data.utc_offset_seconds)
+      : undefined;
+    const sunriseHour =
+      parseEpochHour(data.daily?.sunrise?.[0], utcOffsetSeconds) ??
+      parseIsoHour(data.daily?.sunrise?.[0]) ??
+      6.78;
+    const sunsetHour =
+      parseEpochHour(data.daily?.sunset?.[0], utcOffsetSeconds) ??
+      parseIsoHour(data.daily?.sunset?.[0]) ??
+      18.37;
 
+    const fetchedAt = new Date();
     const snapshot: WeatherSnapshot = {
       condition: mapped.condition,
       intensity: mapped.intensity,
@@ -556,8 +703,31 @@ export async function fetchLiveWeather(
       sunriseHour,
       sunsetHour,
       timeZone: typeof data.timezone === 'string' && data.timezone ? data.timezone : fallbackTimeZone,
-      fetchedAt: new Date(),
+      fetchedAt,
     };
+    if (utcOffsetSeconds !== undefined) snapshot.utcOffsetSeconds = utcOffsetSeconds;
+
+    const optionalMetric = (value: unknown): number | undefined =>
+      typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+    const apparentTemperatureC = optionalMetric(cur.apparent_temperature);
+    if (apparentTemperatureC !== undefined) snapshot.apparentTemperatureC = apparentTemperatureC;
+    const relativeHumidityPct = optionalMetric(cur.relative_humidity_2m);
+    if (relativeHumidityPct !== undefined) snapshot.relativeHumidityPct = relativeHumidityPct;
+    const dewPointC = optionalMetric(cur.dew_point_2m);
+    if (dewPointC !== undefined) snapshot.dewPointC = dewPointC;
+    const pressureHpa = optionalMetric(cur.pressure_msl);
+    if (pressureHpa !== undefined) snapshot.pressureHpa = pressureHpa;
+    const windGustMs = optionalMetric(cur.wind_gusts_10m);
+    if (windGustMs !== undefined) snapshot.windGustMs = windGustMs;
+    const uvIndex = optionalMetric(cur.uv_index);
+    if (uvIndex !== undefined) snapshot.uvIndex = uvIndex;
+    const visibilityM = optionalMetric(cur.visibility);
+    if (visibilityM !== undefined) snapshot.visibilityM = visibilityM;
+
+    const hourly = parseHourlyForecast(data.hourly, utcOffsetSeconds, fetchedAt);
+    if (hourly.length > 0) snapshot.hourly = hourly;
+    const nowcast15 = parseNowcast15(data.minutely_15, fetchedAt);
+    if (nowcast15.length > 0) snapshot.nowcast15 = nowcast15;
 
     if (generation === weatherCacheGeneration) {
       setCachedWeather(key, snapshot);

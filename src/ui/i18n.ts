@@ -19,6 +19,22 @@ export interface I18nPack {
   rainLabel: string;
   snowLabel: string;
   syncLive: (timeStr: string) => string;
+  syncCached: (timeStr: string) => string;
+  dataSourceLabel: string;
+  forecastRegionLabel: string;
+  forecastHourLabel: string;
+  forecastNowLabel: string;
+  nowcastStarts: (minutes: number) => string;
+  nowcastStops: (minutes: number) => string;
+  nowcastContinues: string;
+  detailsRegionLabel: string;
+  detailFeelsLikeLabel: string;
+  detailHumidityLabel: string;
+  detailDewPointLabel: string;
+  detailPressureLabel: string;
+  detailGustLabel: string;
+  detailUvLabel: string;
+  detailVisibilityLabel: string;
   testToggleLabel: string;
   testActiveLabel: string;
   testPanelTitle: string;
@@ -97,6 +113,22 @@ export const I18N: Record<Lang, I18nPack> = {
     rainLabel: '강우',
     snowLabel: '강설',
     syncLive: (t) => `실시간 · ${t} 동기화`,
+    syncCached: (t) => `저장됨 · ${t} 동기화`,
+    dataSourceLabel: '날씨 데이터: Open-Meteo (CC BY 4.0) · 역지오코딩: BigDataCloud · IP 위치: GeoJS',
+    forecastRegionLabel: '시간별 예보',
+    forecastHourLabel: '시간별 예보 시간 선택',
+    forecastNowLabel: '지금',
+    nowcastStarts: (m) => m === 0 ? '곧 비가 시작됩니다' : `${m}분 뒤 비가 시작됩니다`,
+    nowcastStops: (m) => m === 0 ? '곧 비가 그칩니다' : `${m}분 뒤 비가 그칩니다`,
+    nowcastContinues: '90분 이상 비가 계속됩니다',
+    detailsRegionLabel: '상세 기상 지표',
+    detailFeelsLikeLabel: '체감',
+    detailHumidityLabel: '습도',
+    detailDewPointLabel: '이슬점',
+    detailPressureLabel: '기압',
+    detailGustLabel: '돌풍',
+    detailUvLabel: '자외선',
+    detailVisibilityLabel: '가시거리',
     testToggleLabel: '기상 테스트',
     testActiveLabel: '테스트 중',
     testPanelTitle: '기상 효과 테스트 도구',
@@ -185,6 +217,22 @@ export const I18N: Record<Lang, I18nPack> = {
     rainLabel: 'Rain',
     snowLabel: 'Snow',
     syncLive: (t) => `LIVE · Synced ${t}`,
+    syncCached: (t) => `CACHED · Synced ${t}`,
+    dataSourceLabel: 'Weather data: Open-Meteo (CC BY 4.0) · Reverse geocoding: BigDataCloud · IP location: GeoJS',
+    forecastRegionLabel: 'Hourly forecast',
+    forecastHourLabel: 'Choose an hourly forecast time',
+    forecastNowLabel: 'Now',
+    nowcastStarts: (m) => m === 0 ? 'Rain starting soon' : `Rain starting in ${m} min`,
+    nowcastStops: (m) => m === 0 ? 'Rain stopping soon' : `Rain stopping in ${m} min`,
+    nowcastContinues: 'Rain continues for 90+ min',
+    detailsRegionLabel: 'Detailed weather metrics',
+    detailFeelsLikeLabel: 'Feels',
+    detailHumidityLabel: 'Humidity',
+    detailDewPointLabel: 'Dew pt',
+    detailPressureLabel: 'Pressure',
+    detailGustLabel: 'Gusts',
+    detailUvLabel: 'UV',
+    detailVisibilityLabel: 'Visibility',
     testToggleLabel: 'Weather Lab',
     testActiveLabel: 'Testing',
     testPanelTitle: 'Weather Effect Test Tool',

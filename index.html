@@ -290,6 +290,26 @@
               </dl>
             </section>
 
+            <!-- Nowcast hint + collapsible detail metrics (Track B2) -->
+            <p id="hud-nowcast" class="hud-nowcast hidden" role="status" aria-live="polite"></p>
+            <dl id="hud-detail-grid" class="weather-detail-grid hidden" aria-label="상세 기상 지표">
+              <!-- Populated dynamically from extended current metrics -->
+            </dl>
+
+            <!-- Hourly forecast strip (Track B1): 24h, horizontally scrollable -->
+            <section id="hud-forecast-region" class="hud-forecast-region hidden" aria-label="시간별 예보">
+              <div class="hud-forecast-head">
+                <h2 class="hud-forecast-title">시간별 예보</h2>
+                <span id="hud-forecast-hint" class="hud-forecast-hint"></span>
+              </div>
+              <div
+                id="hud-forecast-strip"
+                class="hud-forecast-strip"
+                role="group"
+                aria-label="시간별 예보 시간 선택"
+              ></div>
+            </section>
+
           </section>
 
         </div>
@@ -312,6 +332,14 @@
             >
               LIVE
             </span>
+            <a
+              id="hud-data-source"
+              class="hud-data-source ui-ink-muted block basis-full md:inline md:basis-auto"
+              href="https://open-meteo.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="날씨 데이터: Open-Meteo (CC BY 4.0) · 역지오코딩: BigDataCloud · IP 위치: GeoJS"
+            >Data: Open-Meteo · BigDataCloud · GeoJS</a>
 
             <!-- Collapsible Weather Effect Test Tool Trigger -->
             <button
