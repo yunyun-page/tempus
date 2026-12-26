@@ -844,6 +844,7 @@ function bootstrap(): void {
         },
         isTestMode: state.weatherOverride !== null,
         engineLoading: !canvasEngine.ready && !canvasEngine.failed,
+        skyCanvasReady: canvasEngine.ready,
       });
 
       // Header logo + favicon follow the effective (incl. test-override)

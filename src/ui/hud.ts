@@ -22,17 +22,32 @@ export interface HudUpdateInput {
   isTestMode: boolean;
   /** True while the WebGL engine chunk is still loading (sync label only). */
   engineLoading?: boolean;
+  /** True while #sky-canvas is opaque and covering #sky-gradient. */
+  skyCanvasReady?: boolean;
+}
+
+interface SwatchNode {
+  button: HTMLButtonElement;
+  dot: HTMLSpanElement;
+  label: HTMLSpanElement;
+  hex: string;
 }
 
 const STOP_LABELS = ['0%', '33%', '67%', '100%'] as const;
 
 export class HudController {
   private lastTone: 'light' | 'dark' | null = null;
+  private lastGradientCss: string | null = null;
+  private lastAppliedLang: Lang | null = null;
+  private lastTestMode: boolean | null = null;
+  private lastSyncText: string | null = null;
+  private lastSyncState: 'loading' | 'error' | undefined | null = null;
   private lastHexKey = '';
   private lastGridKey = '';
   private lastWeatherRegionLabel = '';
   private lastWeatherSyncState: 'loading' | 'live' | 'error' | null = null;
   private lastLang: Lang = 'ko';
+  private swatchNodes: SwatchNode[] = [];
   private copyTimers = new WeakMap<HTMLButtonElement, number>();
   private elCache = new Map<string, HTMLElement | null>();
 
@@ -57,13 +72,20 @@ export class HudController {
   public update(input: HudUpdateInput): void {
     this.lastLang = input.lang;
     const pack = I18N[input.lang];
-    document.documentElement.lang = input.lang;
-    document.title = pack.docTitle;
+    const langChanged = this.lastAppliedLang !== input.lang;
+    if (langChanged) {
+      this.lastAppliedLang = input.lang;
+      document.documentElement.lang = input.lang;
+      document.title = pack.docTitle;
+    }
 
     // 1. Sky Gradient & Adaptive Ink Tone
-    const gradEl = this.el('sky-gradient');
-    if (gradEl) {
-      gradEl.style.background = input.sky.gradientCss;
+    if (!input.skyCanvasReady && this.lastGradientCss !== input.sky.gradientCss) {
+      const gradEl = this.el('sky-gradient');
+      if (gradEl) {
+        this.lastGradientCss = input.sky.gradientCss;
+        gradEl.style.background = input.sky.gradientCss;
+      }
     }
 
     if (this.lastTone !== input.sky.tone) {
@@ -84,25 +106,32 @@ export class HudController {
       'weather-test-toggle-label',
       input.isTestMode ? pack.testActiveLabel : pack.testToggleLabel,
     );
-    const weatherToggle = this.el('weather-test-toggle');
-    if (weatherToggle) {
-      weatherToggle.dataset.active = String(input.isTestMode);
+
+    const testModeChanged = this.lastTestMode !== input.isTestMode;
+    if (testModeChanged) {
+      this.lastTestMode = input.isTestMode;
+      const weatherToggle = this.el('weather-test-toggle');
+      if (weatherToggle) {
+        weatherToggle.dataset.active = String(input.isTestMode);
+      }
+
+      const pulseEl = this.el('live-pulse-bars');
+      if (pulseEl) {
+        pulseEl.dataset.tone = input.isTestMode ? 'test' : 'live';
+      }
     }
 
-    const pulseEl = this.el('live-pulse-bars');
-    if (pulseEl) {
-      pulseEl.dataset.tone = input.isTestMode ? 'test' : 'live';
-    }
-
-    const koBtn = this.el('lang-ko-btn');
-    const enBtn = this.el('lang-en-btn');
-    if (koBtn) {
-      koBtn.dataset.active = input.lang === 'ko' ? 'true' : 'false';
-      koBtn.setAttribute('aria-pressed', String(input.lang === 'ko'));
-    }
-    if (enBtn) {
-      enBtn.dataset.active = input.lang === 'en' ? 'true' : 'false';
-      enBtn.setAttribute('aria-pressed', String(input.lang === 'en'));
+    if (langChanged) {
+      const koBtn = this.el('lang-ko-btn');
+      const enBtn = this.el('lang-en-btn');
+      if (koBtn) {
+        koBtn.dataset.active = input.lang === 'ko' ? 'true' : 'false';
+        koBtn.setAttribute('aria-pressed', String(input.lang === 'ko'));
+      }
+      if (enBtn) {
+        enBtn.dataset.active = input.lang === 'en' ? 'true' : 'false';
+        enBtn.setAttribute('aria-pressed', String(input.lang === 'en'));
+      }
     }
 
     // 3. Editorial dashboard: meta line (date · phase) over the main
@@ -110,9 +139,11 @@ export class HudController {
     const sunriseStr = formatHourToHM(input.weather?.sunriseHour ?? 6.78);
     const sunsetStr = formatHourToHM(input.weather?.sunsetHour ?? 18.37);
 
-    const testBadge = this.el('hud-test-badge');
-    if (testBadge) {
-      testBadge.classList.toggle('hidden', !input.isTestMode);
+    if (testModeChanged) {
+      const testBadge = this.el('hud-test-badge');
+      if (testBadge) {
+        testBadge.classList.toggle('hidden', !input.isTestMode);
+      }
     }
 
     this.setText(
@@ -178,19 +209,7 @@ export class HudController {
     const hexKey = input.sky.hexStops.join(',');
     if (hexKey !== this.lastHexKey) {
       this.lastHexKey = hexKey;
-      const swatchBox = this.el('hud-swatches');
-      if (swatchBox) {
-        swatchBox.innerHTML = input.sky.hexStops
-          .map(
-            (hex, i) => `
-            <button type="button" class="swatch-chip font-mono text-[11px] ui-ink-sub" data-hex="${hex}" title="${STOP_LABELS[i]}" aria-label="${hex}">
-              <span class="swatch-dot" style="background: ${hex};"></span>
-              <span class="swatch-hex">${hex}</span>
-            </button>
-          `,
-          )
-          .join('');
-      }
+      this.syncSwatches(input.sky.hexStops);
     }
 
     // 6. Sync Status (test mode is shown on the weather button itself)
@@ -202,23 +221,38 @@ export class HudController {
     }
 
     if (syncLabel) {
+      let nextSyncText: string;
+      let nextSyncState: 'loading' | 'error' | undefined;
       if (input.engineLoading) {
-        syncLabel.textContent = pack.engineLoadingLabel;
-        syncLabel.dataset.state = 'loading';
+        nextSyncText = pack.engineLoadingLabel;
+        nextSyncState = 'loading';
       } else if (input.weatherFailed && !input.weather) {
-        syncLabel.textContent = pack.weatherError;
-        syncLabel.dataset.state = 'error';
+        nextSyncText = pack.weatherError;
+        nextSyncState = 'error';
       } else if (input.weather) {
         if (input.weatherFailed) {
-          syncLabel.textContent = `${pack.syncLive(syncTimeStr)} · !`;
-          syncLabel.dataset.state = 'error';
+          nextSyncText = `${pack.syncLive(syncTimeStr)} · !`;
+          nextSyncState = 'error';
         } else {
-          syncLabel.textContent = pack.syncLive(syncTimeStr);
-          delete syncLabel.dataset.state;
+          nextSyncText = pack.syncLive(syncTimeStr);
+          nextSyncState = undefined;
         }
       } else {
-        syncLabel.textContent = pack.loadingWeather;
-        syncLabel.dataset.state = 'loading';
+        nextSyncText = pack.loadingWeather;
+        nextSyncState = 'loading';
+      }
+
+      if (this.lastSyncText !== nextSyncText) {
+        this.lastSyncText = nextSyncText;
+        syncLabel.textContent = nextSyncText;
+      }
+      if (this.lastSyncState !== nextSyncState) {
+        this.lastSyncState = nextSyncState;
+        if (nextSyncState === undefined) {
+          delete syncLabel.dataset.state;
+        } else {
+          syncLabel.dataset.state = nextSyncState;
+        }
       }
     }
 
@@ -261,6 +295,48 @@ export class HudController {
       .join('');
   }
 
+  private syncSwatches(hexStops: readonly string[]): void {
+    const swatchBox = this.el('hud-swatches');
+    if (!swatchBox) return;
+
+    if (this.swatchNodes.length !== hexStops.length) {
+      this.swatchNodes = hexStops.map((hex, i) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'swatch-chip font-mono text-[11px] ui-ink-sub';
+        button.dataset.hex = hex;
+        button.title = STOP_LABELS[i] ?? '';
+        button.setAttribute('aria-label', hex);
+
+        const dot = document.createElement('span');
+        dot.className = 'swatch-dot';
+        dot.style.background = hex;
+
+        const label = document.createElement('span');
+        label.className = 'swatch-hex';
+        label.textContent = hex;
+
+        button.replaceChildren(dot, label);
+        return { button, dot, label, hex };
+      });
+      swatchBox.replaceChildren(...this.swatchNodes.map((n) => n.button));
+      return;
+    }
+
+    for (let i = 0; i < hexStops.length; i += 1) {
+      const hex = hexStops[i];
+      const node = this.swatchNodes[i];
+      if (node.hex === hex) continue;
+      node.hex = hex;
+      node.button.dataset.hex = hex;
+      node.button.setAttribute('aria-label', hex);
+      node.dot.style.background = hex;
+      if (node.button.dataset.copied !== 'true') {
+        node.label.textContent = hex;
+      }
+    }
+  }
+
   /** Copy a swatch HEX to the clipboard; briefly swap its label to "Copied". */
   private copySwatch(btn: HTMLButtonElement): void {
     const hex = btn.dataset.hex;
@@ -281,7 +357,7 @@ export class HudController {
         const prevTimer = this.copyTimers.get(btn);
         if (prevTimer !== undefined) window.clearTimeout(prevTimer);
         const timer = window.setTimeout(() => {
-          if (label) label.textContent = hex;
+          if (label) label.textContent = btn.dataset.hex ?? hex;
           delete btn.dataset.copied;
           this.copyTimers.delete(btn);
         }, 1200);
