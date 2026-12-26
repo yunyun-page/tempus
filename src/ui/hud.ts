@@ -20,6 +20,8 @@ export interface HudUpdateInput {
     snowfallCm: number;
   };
   isTestMode: boolean;
+  /** True when low-light dim mode is actively darkening the sky. */
+  lowLightActive?: boolean;
   /** True while the WebGL engine chunk is still loading (sync label only). */
   engineLoading?: boolean;
   /** True while #sky-canvas is opaque and covering #sky-gradient. */
@@ -88,9 +90,10 @@ export class HudController {
       }
     }
 
-    if (this.lastTone !== input.sky.tone) {
-      this.lastTone = input.sky.tone;
-      document.body.dataset.skyTone = input.sky.tone;
+    const effectiveTone: 'light' | 'dark' = input.lowLightActive ? 'dark' : input.sky.tone;
+    if (this.lastTone !== effectiveTone) {
+      this.lastTone = effectiveTone;
+      document.body.dataset.skyTone = effectiveTone;
     }
 
     // 2. Top Dock Location & Language Buttons
