@@ -350,7 +350,8 @@ export class HudController {
     }
     void writePromise
       .then(() => {
-        const label = btn.querySelector('.swatch-hex');
+        const label =
+          this.swatchNodes.find((n) => n.button === btn)?.label ?? btn.querySelector('.swatch-hex');
         if (label) label.textContent = I18N[this.lastLang].copiedLabel;
         btn.dataset.copied = 'true';
         announceStatus(I18N[this.lastLang].swatchCopiedAnnouncement(hex), { force: true });

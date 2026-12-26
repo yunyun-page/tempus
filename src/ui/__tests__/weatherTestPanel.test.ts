@@ -20,6 +20,7 @@ class FakeElement {
   private _innerHTML = '';
   innerHTMLSetCount = 0;
   nodes: FakeElement[] = [];
+  lastFocusOptions: FocusOptions | undefined;
   private onFocus?: (el: FakeElement) => void;
 
   classList = {
@@ -70,10 +71,15 @@ class FakeElement {
     this.value = nextValue;
     for (const fn of this.listeners.input ?? []) fn();
   }
-  focus(): void {
+  focus(options?: FocusOptions): void {
     if (!this.disabled) {
+      this.lastFocusOptions = options;
       this.onFocus?.(this);
     }
+  }
+  contains(node: FakeElement | null): boolean {
+    if (!node) return false;
+    return node === this || this.nodes.includes(node);
   }
   matchesSelector(selector: string): boolean {
     const parts = selector.split(',').map((s) => s.trim());
@@ -420,5 +426,41 @@ describe('WeatherTestPanel', () => {
     expect(getLastOverride()?.temperatureC).toBe(-5);
 
     expect(container.innerHTMLSetCount).toBe(1);
+  });
+
+  it('restores focus to #weather-test-toggle with preventScroll when closing while focus is inside the panel', () => {
+    const { panel, container, toggleBtn, fakeDocument } = createHarness();
+    panel.toggle(true);
+
+    const rainBtn = container.querySelector('[data-test-cond="rain"]')!;
+    rainBtn.focus();
+    expect(fakeDocument.activeElement).toBe(rainBtn);
+
+    panel.toggle(false);
+    expect(container.hidden).toBe(true);
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(fakeDocument.activeElement).toBe(toggleBtn);
+    expect(toggleBtn.lastFocusOptions).toEqual({ preventScroll: true });
+  });
+
+  it('does not steal focus from external controls like #zen-toggle-btn on programmatic close', () => {
+    const { panel, container, toggleBtn, fakeDocument } = createHarness();
+    const zenToggleBtn = new FakeElement('button', (el) => {
+      fakeDocument.activeElement = el;
+    });
+    zenToggleBtn.id = 'zen-toggle-btn';
+
+    panel.toggle(true);
+    zenToggleBtn.focus();
+    expect(fakeDocument.activeElement).toBe(zenToggleBtn);
+
+    panel.toggle(false);
+    expect(container.hidden).toBe(true);
+    expect(toggleBtn.getAttribute('aria-expanded')).toBe('false');
+    expect(fakeDocument.activeElement).toBe(zenToggleBtn);
+
+    // Calling toggle(false) again while already closed also preserves external focus
+    panel.toggle(false);
+    expect(fakeDocument.activeElement).toBe(zenToggleBtn);
   });
 });
