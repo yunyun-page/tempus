@@ -285,6 +285,7 @@ function bootstrap(): void {
       void selectMyLocation();
     },
     onClose: () => {
+      markHudDirty();
       scheduleIdle();
     },
   });
@@ -851,6 +852,7 @@ function bootstrap(): void {
   let wasTransitioning = false;
 
   const frame = (rawDt: number) => {
+    if (globeModal.openState) return;
     const now = new Date();
     const timeParts = frameCache.getLocalTimeParts(now, state.location.timeZone);
 

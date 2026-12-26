@@ -1150,12 +1150,17 @@ body[data-sky-tone='light'] #app-update-toast {
   border: 1.5px solid #7dd3fc;
   opacity: 0;
   pointer-events: none;
+}
+
+.city-pin-btn:hover .city-pin-ring,
+.city-pin-btn:focus-visible .city-pin-ring,
+.city-pin-btn[data-highlighted='true'] .city-pin-ring {
   animation: pin-sonar 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
 .city-pin-btn[data-selected='true'] .city-pin-ring {
   border-color: #fcd34d;
-  animation-duration: 1.6s;
+  animation: pin-sonar 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 
 .city-pin-core {
@@ -1365,7 +1370,11 @@ body[data-sky-tone='light'] #app-update-toast {
 
 @media (prefers-reduced-motion: reduce) {
   html:not([data-reduced-motion='false']) .pulse-bar,
-  html:not([data-reduced-motion='false']) .city-pin-ring {
+  html:not([data-reduced-motion='false']) .city-pin-ring,
+  html:not([data-reduced-motion='false']) .city-pin-btn:hover .city-pin-ring,
+  html:not([data-reduced-motion='false']) .city-pin-btn:focus-visible .city-pin-ring,
+  html:not([data-reduced-motion='false']) .city-pin-btn[data-highlighted='true'] .city-pin-ring,
+  html:not([data-reduced-motion='false']) .city-pin-btn[data-selected='true'] .city-pin-ring {
     animation: none;
   }
 
@@ -1397,7 +1406,11 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 html[data-reduced-motion='true'] .pulse-bar,
-html[data-reduced-motion='true'] .city-pin-ring {
+html[data-reduced-motion='true'] .city-pin-ring,
+html[data-reduced-motion='true'] .city-pin-btn:hover .city-pin-ring,
+html[data-reduced-motion='true'] .city-pin-btn:focus-visible .city-pin-ring,
+html[data-reduced-motion='true'] .city-pin-btn[data-highlighted='true'] .city-pin-ring,
+html[data-reduced-motion='true'] .city-pin-btn[data-selected='true'] .city-pin-ring {
   animation: none;
 }
 
