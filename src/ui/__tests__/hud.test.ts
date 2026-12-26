@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import indexHtml from '../../../index.html?raw';
 import { interpolateSky } from '../../engine/skyPalette';
 import { getLocalTimeParts } from '../../engine/solar';
 import type { LocationInfo } from '../../engine/weatherService';
@@ -271,20 +272,46 @@ describe('HudController', () => {
     );
   });
 
-  it('updates #hud-weather-grid aria-label for ko and en', () => {
+  it('updates #hud-weather-region aria-label for ko and en without labeling #hud-weather-grid', () => {
     const { elements } = installFakeDocument();
     const hud = new HudController();
     const base = makeInput();
 
     hud.update({ ...base, lang: 'ko' });
-    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(
+    expect(elements.get('hud-weather-region')?.attrs['aria-label']).toBe(
       I18N.ko.weatherGridLabel,
     );
+    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBeUndefined();
 
     hud.update({ ...base, lang: 'en' });
-    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(
+    expect(elements.get('hud-weather-region')?.attrs['aria-label']).toBe(
       I18N.en.weatherGridLabel,
     );
+    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBeUndefined();
+  });
+
+  it('does not throw when #hud-weather-region is absent from the DOM', () => {
+    const elements = new Map<string, FakeElement>();
+    const fakeDocument = {
+      documentElement: { lang: '' },
+      body: { dataset: {} as Record<string, string> },
+      title: '',
+      getElementById: vi.fn((id: string): FakeElement | null => {
+        if (id === 'hud-weather-region') return null;
+        if (!elements.has(id)) elements.set(id, new FakeElement());
+        return elements.get(id) ?? null;
+      }),
+      createElement: () => new FakeElement(),
+    };
+    vi.stubGlobal('document', fakeDocument);
+
+    const hud = new HudController();
+    const base = makeInput();
+
+    expect(() => hud.update({ ...base, lang: 'ko' })).not.toThrow();
+    expect(() => hud.update({ ...base, lang: 'en' })).not.toThrow();
+    expect(elements.get('hud-weather-grid')?.innerHTML).toContain('<dt class="weather-mini-label">');
+    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBeUndefined();
   });
 
   it('announces weather sync error and recovery transitions once without repeating on per-second ticks', () => {
@@ -350,7 +377,7 @@ describe('HudController', () => {
     ]);
   });
 
-  it('syncs #hud-weather-grid aria-label, document lang, and document title across language changes', () => {
+  it('syncs #hud-weather-region aria-label, document lang, and document title across language changes', () => {
     const { elements, fakeDocument } = installFakeDocument();
     const hud = new HudController();
     const base = makeInput();
@@ -358,11 +385,30 @@ describe('HudController', () => {
     hud.update({ ...base, lang: 'ko' });
     expect(fakeDocument.documentElement.lang).toBe('ko');
     expect(fakeDocument.title).toBe(I18N.ko.docTitle);
-    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(I18N.ko.weatherGridLabel);
+    expect(elements.get('hud-weather-region')?.attrs['aria-label']).toBe(I18N.ko.weatherGridLabel);
+    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBeUndefined();
 
     hud.update({ ...base, lang: 'en' });
     expect(fakeDocument.documentElement.lang).toBe('en');
     expect(fakeDocument.title).toBe(I18N.en.docTitle);
-    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBe(I18N.en.weatherGridLabel);
+    expect(elements.get('hud-weather-region')?.attrs['aria-label']).toBe(I18N.en.weatherGridLabel);
+    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBeUndefined();
+  });
+
+  it('wraps <dl id="hud-weather-grid"> without role="region" inside <section id="hud-weather-region"> in index.html', () => {
+    const sectionMatch = indexHtml.match(
+      /<section\b[^>]*\bid="hud-weather-region"[^>]*>([\s\S]*?)<\/section>/,
+    );
+    expect(sectionMatch).not.toBeNull();
+
+    const [fullSection, sectionBody] = sectionMatch!;
+    expect(fullSection).toMatch(
+      new RegExp(`<section\\b[^>]*\\baria-label="${I18N.ko.weatherGridLabel}"`),
+    );
+
+    const dlMatch = sectionBody.match(/<dl\b[^>]*\bid="hud-weather-grid"[^>]*>/);
+    expect(dlMatch).not.toBeNull();
+    expect(dlMatch![0]).not.toMatch(/\brole\s*=/i);
+    expect(dlMatch![0]).not.toMatch(/\baria-label\s*=/i);
   });
 });

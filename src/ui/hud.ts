@@ -125,12 +125,14 @@ export class HudController {
 
     // 4-column mini grid (label over value). The precip column only
     // appears while precipitation is actually falling.
+    const weatherRegion = this.el('hud-weather-region');
+    if (weatherRegion && this.lastWeatherRegionLabel !== pack.weatherGridLabel) {
+      this.lastWeatherRegionLabel = pack.weatherGridLabel;
+      weatherRegion.setAttribute('aria-label', pack.weatherGridLabel);
+    }
+
     const weatherGrid = this.el('hud-weather-grid');
     if (weatherGrid) {
-      if (this.lastWeatherRegionLabel !== pack.weatherGridLabel) {
-        this.lastWeatherRegionLabel = pack.weatherGridLabel;
-        weatherGrid.setAttribute('aria-label', pack.weatherGridLabel);
-      }
       const columns: Array<{ label: string; value: string; mono?: boolean }> = [
         {
           label: pack.tempGridLabel,
