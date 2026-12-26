@@ -25,6 +25,7 @@ import { WeatherTestPanel, type WeatherOverride } from './ui/weatherTestPanel';
 import { I18N, type Lang } from './ui/i18n';
 import { isChromeFocusTarget, syncChromeInertState } from './ui/chromeVisibility';
 import { announceStatus } from './ui/liveRegion';
+import { activateAsyncFontStylesheets } from './utils/asyncFonts';
 import { consumeJustUpdatedFlag, startAutoUpdate } from './utils/autoUpdate';
 import { createIdleAutoHide } from './utils/idleAutoHide';
 
@@ -913,6 +914,8 @@ function bootstrap(): void {
     { once: true },
   );
 }
+
+activateAsyncFontStylesheets();
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bootstrap, { once: true });
