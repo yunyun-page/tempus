@@ -64,8 +64,10 @@ export class SkyCanvasEngine {
     }
   }
 
-  /** Kept for API compatibility; the Three.js renderer self-sizes per frame. */
-  public resize(): void {}
+  /** Kept for API compatibility; sizing is normally driven by ResizeObserver and viewport listeners. */
+  public resize(): void {
+    this.renderer?.markResizeDirty();
+  }
 
   public setPointer(x: number, y: number, active = true): void {
     this.pointer.x = x;

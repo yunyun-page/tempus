@@ -133,6 +133,15 @@ export class ThreeSkyRenderer {
   private lastW = 0;
   private lastH = 0;
   private lastDpr = 0;
+  private pendingW = 0;
+  private pendingH = 0;
+  private pendingDpr = 0;
+  private resizeDirty = false;
+  private disposed = false;
+  private resizeObserver: ResizeObserver | null = null;
+  private dprMediaQuery: MediaQueryList | null = null;
+  private onWindowResize: (() => void) | null = null;
+  private onDprChange: (() => void) | null = null;
   private paletteKey = '';
   private cloudOpacity = 0;
   private cloudShade = 0;
@@ -241,17 +250,100 @@ export class ThreeSkyRenderer {
 
     this.weather = new WeatherSystem(this.scene, this.shared);
 
-    this.resize(true);
+    this.pendingW = this.canvas.clientWidth || window.innerWidth;
+    this.pendingH = this.canvas.clientHeight || window.innerHeight;
+    this.pendingDpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    this.applyResize(true);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver((entries) => {
+        if (this.disposed) return;
+        const entry = entries[entries.length - 1];
+        if (!entry) return;
+        const w = entry.contentRect.width || window.innerWidth;
+        const h = entry.contentRect.height || window.innerHeight;
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+        this.queueResize(w, h, dpr);
+      });
+      this.resizeObserver.observe(this.canvas);
+    }
+
+    this.onWindowResize = () => {
+      this.measureAndQueueResize();
+    };
+    window.addEventListener('resize', this.onWindowResize, { passive: true });
+    this.bindDprListener();
   }
 
   private frustumHeightAt(dist: number): number {
     return 2 * Math.tan((FOV_DEG * Math.PI) / 360) * dist;
   }
 
-  private resize(force = false): void {
+  private queueResize(w: number, h: number, dpr: number): void {
+    this.pendingW = w;
+    this.pendingH = h;
+    this.pendingDpr = dpr;
+    if (w !== this.lastW || h !== this.lastH || dpr !== this.lastDpr) {
+      this.resizeDirty = true;
+    }
+  }
+
+  private measureAndQueueResize(): void {
+    if (this.disposed) return;
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    this.queueResize(w, h, dpr);
+  }
+
+  private bindDprListener(): void {
+    if (this.disposed || typeof window.matchMedia !== 'function') return;
+    this.unbindDprListener();
+    const rawDpr = window.devicePixelRatio || 1;
+    const mql = window.matchMedia(`(resolution: ${rawDpr}dppx)`);
+    if (!mql) return;
+    const onChange = () => {
+      if (this.disposed) return;
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      this.pendingDpr = nextDpr;
+      if (nextDpr !== this.lastDpr) {
+        this.resizeDirty = true;
+      }
+      this.bindDprListener();
+    };
+    this.dprMediaQuery = mql;
+    this.onDprChange = onChange;
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', onChange);
+    } else if (typeof mql.addListener === 'function') {
+      mql.addListener(onChange);
+    }
+  }
+
+  private unbindDprListener(): void {
+    if (!this.dprMediaQuery || !this.onDprChange) return;
+    if (typeof this.dprMediaQuery.removeEventListener === 'function') {
+      this.dprMediaQuery.removeEventListener('change', this.onDprChange);
+    } else if (typeof this.dprMediaQuery.removeListener === 'function') {
+      this.dprMediaQuery.removeListener(this.onDprChange);
+    }
+    this.dprMediaQuery = null;
+    this.onDprChange = null;
+  }
+
+  public markResizeDirty(): void {
+    if (this.disposed) return;
+    this.pendingW = this.canvas.clientWidth || window.innerWidth;
+    this.pendingH = this.canvas.clientHeight || window.innerHeight;
+    this.pendingDpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    this.resizeDirty = true;
+  }
+
+  private applyResize(force = false): void {
+    const w = this.pendingW;
+    const h = this.pendingH;
+    const dpr = this.pendingDpr;
+    this.resizeDirty = false;
     if (!force && w === this.lastW && h === this.lastH && dpr === this.lastDpr) return;
     this.lastW = w;
     this.lastH = h;
@@ -282,7 +374,9 @@ export class ThreeSkyRenderer {
     if (document.visibilityState === 'hidden') return;
     const dt = Math.min(0.05, Math.max(0, rawDt)) || 0.016;
     this.time += dt;
-    this.resize();
+    if (this.resizeDirty) {
+      this.applyResize();
+    }
 
     // --- Cursor velocity tracking (fine pointers only; touch/reduced
     // environments never feed refraction or particle interference) ---
@@ -303,8 +397,8 @@ export class ThreeSkyRenderer {
       this.prevPointer.y = pointer.y;
       this.prevPointer.has = true;
       this.tmpUv.set(
-        pointer.x / Math.max(window.innerWidth, 1),
-        1 - pointer.y / Math.max(window.innerHeight, 1),
+        pointer.x / Math.max(this.lastW, 1),
+        1 - pointer.y / Math.max(this.lastH, 1),
       );
       this.mouseUvSmooth.lerp(this.tmpUv, 1 - Math.exp(-dt * 12));
     } else {
@@ -484,10 +578,18 @@ export class ThreeSkyRenderer {
   }
 
   public triggerLightning(clientX?: number): void {
-    this.weather.triggerLightning(clientX, this.canvas.clientWidth || window.innerWidth);
+    this.weather.triggerLightning(clientX, this.lastW || window.innerWidth);
   }
 
   public dispose(): void {
+    this.disposed = true;
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
+    if (this.onWindowResize) {
+      window.removeEventListener('resize', this.onWindowResize);
+      this.onWindowResize = null;
+    }
+    this.unbindDprListener();
     this.weather.dispose();
     this.skyMesh.geometry.dispose();
     this.skyMaterial.dispose();
