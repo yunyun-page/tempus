@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "node scripts/run-vitest.mjs",
     "deploy": "npx --no-install wrangler deploy"
   },
   "devDependencies": {
