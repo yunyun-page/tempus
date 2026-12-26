@@ -45,4 +45,28 @@ describe('HUD vertical reflow layout (WCAG 2.2 SC 1.4.10)', () => {
       /\.globe-card\s*\{[\s\S]*?max-height:\s*100%;[\s\S]*?overflow-y:\s*auto;[\s\S]*?overscroll-behavior:\s*contain;[\s\S]*?\}/,
     );
   });
+
+  it('keeps #hud-sync-label visible and wrappable inside #app-footer at narrow viewports', () => {
+    const syncLabelMatch = indexHtml.match(/<span\b[^>]*id="hud-sync-label"[^>]*class="([^"]*)"/);
+    expect(syncLabelMatch).not.toBeNull();
+    const syncClasses = syncLabelMatch![1].split(/\s+/);
+
+    expect(syncClasses).not.toContain('hidden');
+    expect(syncClasses).toContain('ui-ink-muted');
+    expect(syncClasses).toContain('basis-full');
+    expect(syncClasses).toContain('md:basis-auto');
+
+    const controlsWrapperMatch = indexHtml.match(
+      /<div\b[^>]*class="([^"]*)"[^>]*>\s*<span\b[^>]*id="hud-sync-label"/,
+    );
+    expect(controlsWrapperMatch).not.toBeNull();
+    const wrapperClasses = controlsWrapperMatch![1].split(/\s+/);
+    expect(wrapperClasses).toContain('flex-wrap');
+    expect(wrapperClasses).toContain('min-w-0');
+    expect(wrapperClasses).toContain('max-w-full');
+
+    expect(mainCss).toMatch(
+      /#hud-sync-label\s*\{[\s\S]*?max-width:\s*100%;[\s\S]*?overflow-wrap:\s*anywhere;[\s\S]*?line-height:\s*[^;]+;[\s\S]*?\}/,
+    );
+  });
 });
