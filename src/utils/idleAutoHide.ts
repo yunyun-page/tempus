@@ -45,6 +45,7 @@ export function createIdleAutoHide(options: IdleAutoHideOptions): IdleAutoHideCo
   let overChrome = false;
   let hideAt = 0;
   let intervalId: ReturnType<typeof setInterval> | undefined;
+  let lastBadgeSeconds: number | undefined;
 
   const isSuspended = () =>
     !options.isEnabled() ||
@@ -66,9 +67,15 @@ export function createIdleAutoHide(options: IdleAutoHideOptions): IdleAutoHideCo
     options.onIdleHiddenChange(next);
   };
 
+  const emitBadge = (seconds: number) => {
+    if (lastBadgeSeconds === seconds) return;
+    lastBadgeSeconds = seconds;
+    options.onBadgeChange(seconds);
+  };
+
   const clear = () => {
     stopInterval();
-    options.onBadgeChange(idleHideSeconds);
+    emitBadge(idleHideSeconds);
   };
 
   const tick = () => {
@@ -83,7 +90,7 @@ export function createIdleAutoHide(options: IdleAutoHideOptions): IdleAutoHideCo
       return;
     }
     const remainingSec = Math.max(1, Math.ceil(remainingMs / 1000));
-    options.onBadgeChange(remainingSec);
+    emitBadge(remainingSec);
   };
 
   const schedule = () => {
@@ -92,7 +99,7 @@ export function createIdleAutoHide(options: IdleAutoHideOptions): IdleAutoHideCo
       return;
     }
     hideAt = now() + idleHideMs;
-    options.onBadgeChange(idleHideSeconds);
+    emitBadge(idleHideSeconds);
     if (intervalId === undefined) {
       intervalId = setIntervalFn(tick, tickMs);
     }
