@@ -35,7 +35,7 @@ npm run dev
 | `npm run build` | `tsc --noEmit && vite build` (`dist/version.json` 생성) |
 | `npm run preview` | 프로덕션 빌드 로컬 미리보기 |
 | `npm audit --audit-level=high` | 의존성 취약점 검사 (CI) |
-| `npm run deploy` | `npx --no-install wrangler deploy` |
+| `npm run deploy` | `npx --yes wrangler@4.171.1 deploy` (wrangler는 배포 시 온디맨드 설치) |
 
 ## Project Structure
 ```text
@@ -56,4 +56,4 @@ wrangler.jsonc         # Cloudflare Workers 라우트 및 assets 설정
 
 ## Deployment
 - `main` 대상 PR 시 `.github/workflows/ci.yml`이 `npm ci`, `npm audit --audit-level=high`, `npm run typecheck`, `npm test`, `npm run build:vite`를 실행합니다 (`docs/**`, `*.md`만 변경된 PR은 건너뜀).
-- `main` 푸시 및 수동 실행(`workflow_dispatch`) 시 `.github/workflows/deploy.yml`이 동일 검증 후 `npx --no-install wrangler deploy`로 `tempus.yunyun.page`에 배포합니다 (`wrangler.jsonc`의 custom domain route). 문서만 변경된 푸시는 배포를 건너뜁니다.
+- `main` 푸시 및 수동 실행(`workflow_dispatch`) 시 `.github/workflows/deploy.yml`이 동일 검증 후 `npx --yes wrangler@4.171.1 deploy`로 `tempus.yunyun.page`에 배포합니다 (`wrangler.jsonc`의 custom domain route). 문서만 변경된 푸시는 배포를 건너뜁니다.
