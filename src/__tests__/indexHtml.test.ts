@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import indexHtml from '../../index.html?raw';
+import { I18N } from '../ui/i18n';
 
 interface ParsedLinkTag {
   raw: string;
@@ -26,6 +27,11 @@ function parseLinkTags(html: string): ParsedLinkTag[] {
   }
 
   return tags;
+}
+
+function isStylesheet(tag: ParsedLinkTag): boolean {
+  const rel = (tag.attributes.get('rel') ?? '').toLowerCase().split(/\s+/);
+  return rel.includes('stylesheet');
 }
 
 describe('index.html jsDelivr stylesheet integrity', () => {
@@ -60,5 +66,89 @@ describe('index.html jsDelivr stylesheet integrity', () => {
 
     expect(preconnects.length).toBe(1);
     expect(preconnects[0].attributes.has('crossorigin')).toBe(true);
+  });
+});
+
+describe('index.html async font stylesheet configuration', () => {
+  const headMatch = indexHtml.match(/<head>([\s\S]*?)<\/head>/i);
+  const headHtml = headMatch?.[1] ?? '';
+  const noscriptMatches = [...headHtml.matchAll(/<noscript>([\s\S]*?)<\/noscript>/gi)];
+  const noscriptHtml = noscriptMatches.map((m) => m[1]).join('\n');
+  const headWithoutNoscript = headHtml.replace(/<noscript>[\s\S]*?<\/noscript>/gi, '');
+
+  const primaryLinks = parseLinkTags(headWithoutNoscript);
+  const noscriptLinks = parseLinkTags(noscriptHtml);
+
+  it('loads Pretendard and JetBrains Mono asynchronously with media="print" and no inline onload', () => {
+    const externalStylesheets = primaryLinks.filter(
+      (tag) => isStylesheet(tag) && /^https?:\/\//i.test(tag.attributes.get('href') ?? ''),
+    );
+
+    expect(externalStylesheets).toHaveLength(2);
+
+    const pretendard = externalStylesheets.find((tag) =>
+      (tag.attributes.get('href') ?? '').includes('cdn.jsdelivr.net'),
+    );
+    const jetbrains = externalStylesheets.find((tag) =>
+      (tag.attributes.get('href') ?? '').includes('fonts.googleapis.com'),
+    );
+
+    expect(pretendard).toBeDefined();
+    expect(jetbrains).toBeDefined();
+    expect(pretendard?.attributes.get('crossorigin')).toBe('anonymous');
+
+    for (const tag of externalStylesheets) {
+      expect(tag.attributes.get('media')).toBe('print');
+      expect(tag.attributes.has('data-async-font-stylesheet')).toBe(true);
+      expect(tag.attributes.has('onload')).toBe(false);
+    }
+
+    expect(jetbrains?.attributes.get('href')).toContain('display=swap');
+    expect(headHtml).not.toMatch(/\sonload\s*=/i);
+  });
+
+  it('provides synchronous noscript fallbacks for both external font stylesheets', () => {
+    const fallbackStylesheets = noscriptLinks.filter(
+      (tag) => isStylesheet(tag) && /^https?:\/\//i.test(tag.attributes.get('href') ?? ''),
+    );
+
+    expect(fallbackStylesheets).toHaveLength(2);
+
+    const pretendardFallback = fallbackStylesheets.find((tag) =>
+      (tag.attributes.get('href') ?? '').includes('cdn.jsdelivr.net'),
+    );
+    const jetbrainsFallback = fallbackStylesheets.find((tag) =>
+      (tag.attributes.get('href') ?? '').includes('fonts.googleapis.com'),
+    );
+
+    expect(pretendardFallback).toBeDefined();
+    expect(jetbrainsFallback).toBeDefined();
+
+    for (const tag of fallbackStylesheets) {
+      expect(tag.attributes.get('media')).toBeUndefined();
+      expect(tag.attributes.has('onload')).toBe(false);
+    }
+
+    expect(pretendardFallback?.attributes.get('crossorigin')).toBe('anonymous');
+    expect(pretendardFallback?.attributes.get('integrity')).toMatch(/^sha384-[A-Za-z0-9+/]{64}$/);
+  });
+});
+
+describe('index.html HUD accessibility structure', () => {
+  it('wraps <dl id="hud-weather-grid"> without role="region" inside <section id="hud-weather-region">', () => {
+    const sectionMatch = indexHtml.match(
+      /<section\b[^>]*\bid="hud-weather-region"[^>]*>([\s\S]*?)<\/section>/,
+    );
+    expect(sectionMatch).not.toBeNull();
+
+    const [fullSection, sectionBody] = sectionMatch!;
+    expect(fullSection).toMatch(
+      new RegExp(`<section\\b[^>]*\\baria-label="${I18N.ko.weatherGridLabel}"`),
+    );
+
+    const dlMatch = sectionBody.match(/<dl\b[^>]*\bid="hud-weather-grid"[^>]*>/);
+    expect(dlMatch).not.toBeNull();
+    expect(dlMatch![0]).not.toMatch(/\brole\s*=/i);
+    expect(dlMatch![0]).not.toMatch(/\baria-label\s*=/i);
   });
 });

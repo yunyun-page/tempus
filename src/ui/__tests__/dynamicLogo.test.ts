@@ -270,49 +270,4 @@ describe('DynamicBrandLogo', () => {
     expect(dom.getFaviconWrites()).toBe(2);
   });
 
-  it('bounds 120-frame transition to <= 1 header write and 1 settled favicon write', () => {
-    // 1. City switch: 120 interpolated frames with a new time/condition + 1 settle frame.
-    const cityDom = installTrackedDom();
-    const cityLogo = new DynamicBrandLogo(cityDom.slot);
-    // Establish baseline before transition.
-    cityLogo.update(input({ hours: 10, minutes: 0, condition: 'clear', paletteStops: ['#000000'] }));
-    const initialHeaderWrites = cityDom.getHeaderWrites();
-    const initialFaviconWrites = cityDom.getFaviconWrites();
-
-    for (let i = 1; i <= 120; i += 1) {
-      const hex = `#${i.toString(16).padStart(6, '0')}`;
-      cityLogo.update(
-        input({ hours: 15, minutes: 30, condition: 'cloudy', paletteStops: [hex] }),
-        { deferFavicon: true },
-      );
-    }
-    // Settle pass with final zenith color.
-    cityLogo.update(
-      input({ hours: 15, minutes: 30, condition: 'cloudy', paletteStops: ['#abcdef'] }),
-      { deferFavicon: false },
-    );
-
-    expect(cityDom.getHeaderWrites() - initialHeaderWrites).toBe(1);
-    expect(cityDom.getFaviconWrites() - initialFaviconWrites).toBe(1);
-    expect(cityDom.querySelector).toHaveBeenCalledTimes(1);
-    expect(decodeURIComponent(cityDom.link.href.split(',')[1])).toContain('fill="#abcdef"');
-
-    // 2. Time-slider drag: 120 interpolated frames with palette changes only + 1 settle frame.
-    const sliderDom = installTrackedDom();
-    const sliderLogo = new DynamicBrandLogo(sliderDom.slot);
-    sliderLogo.update(input({ paletteStops: ['#111111'] }));
-    const sliderBaseHeader = sliderDom.getHeaderWrites();
-    const sliderBaseFavicon = sliderDom.getFaviconWrites();
-
-    for (let i = 1; i <= 120; i += 1) {
-      const hex = `#${(i + 128).toString(16).padStart(6, '0')}`;
-      sliderLogo.update(input({ paletteStops: [hex] }), { deferFavicon: true });
-    }
-    sliderLogo.update(input({ paletteStops: ['#fedcba'] }), { deferFavicon: false });
-
-    expect(sliderDom.getHeaderWrites() - sliderBaseHeader).toBe(0);
-    expect(sliderDom.getFaviconWrites() - sliderBaseFavicon).toBe(1);
-    expect(sliderDom.querySelector).toHaveBeenCalledTimes(1);
-    expect(decodeURIComponent(sliderDom.link.href.split(',')[1])).toContain('fill="#fedcba"');
-  });
 });

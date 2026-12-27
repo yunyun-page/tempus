@@ -329,7 +329,7 @@ describe('WeatherTestPanel', () => {
     },
   );
 
-  it('syncs all four sr-only legends across ko -> en, en -> ko, and close/reopen without remounting', () => {
+  it('updates legends, visible labels, and slider aria-labels in place across language switches without remounting', () => {
     const { panel, container } = createHarness();
     panel.update('ko', null);
     panel.toggle(true);
@@ -338,45 +338,6 @@ describe('WeatherTestPanel', () => {
     const intensityLegend = container.querySelector('[data-section-label="intensity"]')!;
     const windLegend = container.querySelector('[data-section-label="wind"]')!;
     const specialLegend = container.querySelector('[data-section-label="special"]')!;
-
-    const expectLegends = (lang: Lang) => {
-      expect(conditionLegend.textContent).toBe(I18N[lang].conditionSectionLabel);
-      expect(intensityLegend.textContent).toBe(I18N[lang].intensitySectionLabel);
-      expect(windLegend.textContent).toBe(I18N[lang].windSectionLabel);
-      expect(specialLegend.textContent).toBe(I18N[lang].specialSectionLabel);
-    };
-
-    expectLegends('ko');
-
-    // ko -> en while open
-    panel.update('en', null);
-    expect(container.innerHTMLSetCount).toBe(1);
-    expect(container.querySelector('[data-section-label="condition"]')).toBe(conditionLegend);
-    expectLegends('en');
-
-    // en -> ko while open
-    panel.update('ko', null);
-    expect(container.innerHTMLSetCount).toBe(1);
-    expectLegends('ko');
-
-    // close, switch ko -> en while closed, then reopen
-    panel.toggle(false);
-    panel.update('en', null);
-    panel.toggle(true);
-    expect(container.innerHTMLSetCount).toBe(1);
-    expectLegends('en');
-
-    // close and reopen stays localized
-    panel.toggle(false);
-    panel.toggle(true);
-    expect(container.innerHTMLSetCount).toBe(1);
-    expectLegends('en');
-  });
-
-  it('updates visible labels and slider aria-labels in place on language switch', () => {
-    const { panel, container } = createHarness();
-    panel.toggle(true);
-
     const rainBtn = container.querySelector('[data-test-cond="rain"]')!;
     const titleEl = container.querySelector('.test-panel-title')!;
     const timeSlider = container.querySelector('#weather-test-time-slider')!;
@@ -384,19 +345,52 @@ describe('WeatherTestPanel', () => {
     const tempSlider = container.querySelector('#weather-test-temp-slider')!;
     const strikeBtn = container.querySelector('#weather-test-strike-btn')!;
 
-    expect(titleEl.textContent).toBe(I18N.ko.testPanelTitle);
-    expect(rainBtn.textContent).toBe(I18N.ko.conditions.rain);
-    expect(timeSlider.getAttribute('aria-label')).toBe(I18N.ko.timeSectionLabel);
+    const expectLegends = (lang: Lang) => {
+      expect(conditionLegend.textContent).toBe(I18N[lang].conditionSectionLabel);
+      expect(intensityLegend.textContent).toBe(I18N[lang].intensitySectionLabel);
+      expect(windLegend.textContent).toBe(I18N[lang].windSectionLabel);
+      expect(specialLegend.textContent).toBe(I18N[lang].specialSectionLabel);
+    };
+    const expectVisibleLabels = (lang: Lang) => {
+      expect(titleEl.textContent).toBe(I18N[lang].testPanelTitle);
+      expect(rainBtn.textContent).toBe(I18N[lang].conditions.rain);
+      expect(timeSlider.getAttribute('aria-label')).toBe(I18N[lang].timeSectionLabel);
+      expect(cloudSlider.getAttribute('aria-label')).toBe(I18N[lang].cloudSectionLabel);
+      expect(tempSlider.getAttribute('aria-label')).toBe(I18N[lang].tempSectionLabel);
+      expect(strikeBtn.textContent).toBe(`⚡ ${I18N[lang].testStrikeBtn}`);
+    };
 
+    expectLegends('ko');
+    expectVisibleLabels('ko');
+
+    // ko -> en while open
     panel.update('en', null);
     expect(container.innerHTMLSetCount).toBe(1);
+    expect(container.querySelector('[data-section-label="condition"]')).toBe(conditionLegend);
     expect(container.querySelector('[data-test-cond="rain"]')).toBe(rainBtn);
-    expect(titleEl.textContent).toBe(I18N.en.testPanelTitle);
-    expect(rainBtn.textContent).toBe(I18N.en.conditions.rain);
-    expect(timeSlider.getAttribute('aria-label')).toBe(I18N.en.timeSectionLabel);
-    expect(cloudSlider.getAttribute('aria-label')).toBe(I18N.en.cloudSectionLabel);
-    expect(tempSlider.getAttribute('aria-label')).toBe(I18N.en.tempSectionLabel);
-    expect(strikeBtn.textContent).toBe(`⚡ ${I18N.en.testStrikeBtn}`);
+    expectLegends('en');
+    expectVisibleLabels('en');
+
+    // en -> ko while open
+    panel.update('ko', null);
+    expect(container.innerHTMLSetCount).toBe(1);
+    expectLegends('ko');
+    expectVisibleLabels('ko');
+
+    // close, switch ko -> en while closed, then reopen
+    panel.toggle(false);
+    panel.update('en', null);
+    panel.toggle(true);
+    expect(container.innerHTMLSetCount).toBe(1);
+    expectLegends('en');
+    expectVisibleLabels('en');
+
+    // close and reopen stays localized
+    panel.toggle(false);
+    panel.toggle(true);
+    expect(container.innerHTMLSetCount).toBe(1);
+    expectLegends('en');
+    expectVisibleLabels('en');
   });
 
   it('updates slider readouts, aria-valuetext, and override without remounting', () => {

@@ -8,7 +8,7 @@ import {
 } from '../skyPalette';
 
 describe('skyPalette', () => {
-  it('defines all 10 sky_hours keyframes with 4 RGB stops each', () => {
+  it('defines all 10 sky_hours keyframes with 4 RGB stops and returns exact colors at keyframe timestamps', () => {
     expect(SKY_KEYFRAMES).toHaveLength(10);
     for (const kf of SKY_KEYFRAMES) {
       expect(kf.stops).toHaveLength(4);
@@ -16,9 +16,7 @@ describe('skyPalette', () => {
     expect(rgbToHex(SKY_KEYFRAMES[0].stops[0])).toBe('#0B1026');
     expect(rgbToHex(SKY_KEYFRAMES[4].stops[0])).toBe('#2D7FD3');
     expect(rgbToHex(SKY_KEYFRAMES[9].stops[3])).toBe('#22355E');
-  });
 
-  it('returns exact keyframe colors at exact keyframe timestamps', () => {
     const noon = interpolateSky(12 + 4 / 60);
     expect(noon.hexStops).toEqual(['#2D7FD3', '#5FA4E8', '#A9CFF3', '#E9F4FD']);
     expect(noon.phaseIndex).toBe(4);

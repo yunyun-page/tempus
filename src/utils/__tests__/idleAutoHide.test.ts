@@ -11,7 +11,7 @@ describe('createIdleAutoHide', () => {
     vi.useRealTimers();
   });
 
-  it('hides chrome after 5 seconds and updates countdown badge', () => {
+  it('hides chrome after 5 seconds, emits the countdown badge each second, and resets to 5 on wake', () => {
     const badges: number[] = [];
     const hiddenChanges: boolean[] = [];
 
@@ -26,7 +26,7 @@ describe('createIdleAutoHide', () => {
     controller.schedule();
     expect(controller.active).toBe(true);
     expect(controller.idleHidden).toBe(false);
-    expect(badges[badges.length - 1]).toBe(5);
+    expect(badges).toEqual([5]);
 
     vi.advanceTimersByTime(1000);
     expect(badges[badges.length - 1]).toBe(4);
@@ -40,6 +40,14 @@ describe('createIdleAutoHide', () => {
     expect(controller.idleHidden).toBe(true);
     expect(controller.active).toBe(false);
     expect(hiddenChanges).toEqual([true]);
+    expect(badges).toEqual([5, 4, 3, 2, 1]);
+
+    // Waking from idle hide resets the countdown and emits 5 again.
+    controller.noteActivity();
+    expect(controller.idleHidden).toBe(false);
+    expect(controller.active).toBe(true);
+    expect(hiddenChanges).toEqual([true, false]);
+    expect(badges).toEqual([5, 4, 3, 2, 1, 5]);
   });
 
   it('un-hides immediately on first activity after auto-hide', () => {
@@ -274,27 +282,5 @@ describe('createIdleAutoHide', () => {
       controller.noteActivity();
     }
     expect(badges).toEqual([5]);
-  });
-
-  it('emits [5, 4, 3, 2, 1] once per second during a 5s countdown and emits 5 again on wake', () => {
-    const badges: number[] = [];
-
-    const controller = createIdleAutoHide({
-      isEnabled: () => true,
-      isManualHidden: () => false,
-      isPanelOpen: () => false,
-      onIdleHiddenChange: () => {},
-      onBadgeChange: (sec) => badges.push(sec),
-    });
-
-    controller.schedule();
-    vi.advanceTimersByTime(5000);
-    expect(controller.idleHidden).toBe(true);
-    expect(badges).toEqual([5, 4, 3, 2, 1]);
-
-    // Waking from idle hide resets the countdown and emits 5 again.
-    controller.noteActivity();
-    expect(controller.idleHidden).toBe(false);
-    expect(badges).toEqual([5, 4, 3, 2, 1, 5]);
   });
 });
