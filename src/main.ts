@@ -852,23 +852,11 @@ function bootstrap(): void {
     );
   }
 
-  const onPointerMove = (e: PointerEvent) => {
+  const onPointerMove = (_e: PointerEvent) => {
     noteActivity();
-    if (effectiveReducedMotion) return;
-    // Cursor physics/refraction only track fine pointers (mouse/pen);
-    // touch movement never feeds the effects.
-    if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
-      canvasEngine.setPointer(e.clientX, e.clientY, true);
-    }
   };
   window.addEventListener('pointermove', onPointerMove, { passive: true });
   chromeCleanups.push(() => window.removeEventListener('pointermove', onPointerMove));
-
-  const onPointerLeave = () => {
-    canvasEngine.clearPointer();
-  };
-  window.addEventListener('pointerleave', onPointerLeave);
-  chromeCleanups.push(() => window.removeEventListener('pointerleave', onPointerLeave));
 
   // Click / tap sky during thunderstorm triggers a lightning bolt above that X
   const onPointerDown = (e: PointerEvent) => {

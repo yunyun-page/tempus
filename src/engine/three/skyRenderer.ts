@@ -7,7 +7,6 @@ import { getMoonPhase } from '../solar';
 import { createSkyMaterial } from './skyShader';
 import { createCloudMaterial } from './cloudShader';
 import { clamp01 } from './shaderCommon';
-import { isCoarsePointer } from '../../utils/device';
 import { createCloudNoiseLut } from './cloudNoiseLut';
 import { WeatherSystem } from './weatherSystem';
 import { WindSystem } from './windSystem';
@@ -181,13 +180,6 @@ export class SkyRenderer {
   private overcast = 0;
   private camX = 0;
   private camY = 0;
-  private mouseSmooth = new Vec2(0, 0);
-  private coarsePointer = isCoarsePointer();
-  private prevPointer = { x: 0, y: 0, has: false };
-  private mouseVelVec = new Vec2(0, 0);
-  private mouseUvSmooth = new Vec2(0.5, 0.5);
-  private tmpVel = new Vec2();
-  private tmpUv = new Vec2();
   private sunDir = new Vec3(0, 1, 0);
   private moonDir = new Vec3(0, -1, 0);
   private moonDate = new Date();
@@ -240,10 +232,10 @@ export class SkyRenderer {
           ((Date.now() % 100000) / 1000) * 1.71,
         ),
       },
-      uMouseUv: { value: this.mouseUvSmooth },
+      uMouseUv: { value: new Vec2(0.5, 0.5) },
       uMouseVel: { value: new Vec2(0, 0) },
       uMouseSpeed: { value: 0 },
-      uMouse: { value: this.mouseSmooth },
+      uMouse: { value: new Vec2(0, 0) },
       uFlash: { value: 0 },
       uFlashPos: { value: new Vec2(0.7, 0.78) },
       uMist: { value: 0 },
@@ -507,7 +499,7 @@ export class SkyRenderer {
     this.gl.gl.viewport(x, y, w, h);
   }
 
-  public render(rawDt: number, state: SkyRenderState, pointer: SkyPointer): void {
+  public render(rawDt: number, state: SkyRenderState, _pointer: SkyPointer): void {
     if (document.visibilityState === 'hidden') return;
     const dt = Math.min(0.05, Math.max(0, rawDt)) || 0.016;
     this.time += dt;
@@ -515,51 +507,7 @@ export class SkyRenderer {
       this.applyResize();
     }
 
-    // --- Cursor velocity tracking (fine pointers only; touch/reduced
-    // environments never feed refraction or particle interference) ---
-    const pointerUsable = pointer.active && !this.coarsePointer;
-    if (pointerUsable) {
-      if (this.prevPointer.has) {
-        const instX = (pointer.x - this.prevPointer.x) / dt;
-        const instY = (pointer.y - this.prevPointer.y) / dt;
-        if (Math.hypot(instX, instY) > 1) {
-          this.tmpVel.set(instX, instY);
-          this.mouseVelVec.lerp(this.tmpVel, 1 - Math.exp(-dt * 18));
-        } else {
-          // Stopped: exponential decay (~0.90/frame at 60fps) to zero.
-          this.mouseVelVec.multiplyScalar(Math.exp(-dt * 6.3));
-        }
-      }
-      this.prevPointer.x = pointer.x;
-      this.prevPointer.y = pointer.y;
-      this.prevPointer.has = true;
-      this.tmpUv.set(
-        pointer.x / Math.max(this.lastW, 1),
-        1 - pointer.y / Math.max(this.lastH, 1),
-      );
-      this.mouseUvSmooth.lerp(this.tmpUv, 1 - Math.exp(-dt * 12));
-    } else {
-      this.mouseVelVec.set(0, 0);
-      this.prevPointer.has = false;
-    }
-    const speedPx = this.mouseVelVec.length();
-    const strength = Math.min(1, speedPx / 900);
-    const uniformsEarly = this.shared;
-    uniformsEarly.uMouseSpeed.value = strength;
-    const inv = speedPx > 0.001 ? strength / speedPx : 0;
-    (uniformsEarly.uMouseVel.value as Vec2).set(
-      this.mouseVelVec.x * inv,
-      -this.mouseVelVec.y * inv,
-    );
-
-    // --- Parallax: ease the camera a touch toward the pointer ---
-    const ndcX = pointerUsable ? this.mouseUvSmooth.x * 2 - 1 : 0;
-    const ndcY = pointerUsable ? this.mouseUvSmooth.y * 2 - 1 : 0;
-    const lerpK = 1 - Math.exp(-dt * 3);
-    this.camX += (ndcX * 0.55 - this.camX) * lerpK;
-    this.camY += (-ndcY * 0.35 - this.camY) * lerpK;
-    this.mouseSmooth.set(ndcX * 0.5, -ndcY * 0.5);
-
+    // Mouse-follow effects (cursor refraction, parallax, particle parting) removed.
     const cam = this.cameraMats();
 
     // --- Shared uniforms ---
