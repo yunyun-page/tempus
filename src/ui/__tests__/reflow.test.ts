@@ -87,4 +87,48 @@ describe('HUD vertical reflow layout (WCAG 2.2 SC 1.4.10)', () => {
     expect(syncRule!.declarations['overflow-wrap']).toBe('anywhere');
     expect(syncRule!.declarations['line-height']).toBeTruthy();
   });
+
+  it('keeps #hud-test-badge hidden via the hidden attribute class and only flexes when not hidden', () => {
+    const badgeClasses = elementClasses(indexHtml, 'span', 'id="hud-test-badge"');
+    expect(badgeClasses).not.toBeNull();
+    expect(badgeClasses).toContain('hidden');
+    expect(badgeClasses).not.toContain('inline-flex');
+
+    const badgeRule = findCssRule(cssBlocks, '.test-badge:not(.hidden)');
+    expect(badgeRule?.declarations.display).toBe('inline-flex');
+  });
+
+  it('sizes the weather test panel within its footer containing block without slider rules', () => {
+    const panelClasses = elementClasses(indexHtml, 'div', 'id="weather-test-panel"');
+    expect(panelClasses).not.toBeNull();
+    expect(panelClasses!.some((cls) => cls.startsWith('w-['))).toBe(false);
+
+    const panelRule = findCssRule(cssBlocks, '.weather-test-panel');
+    expect(panelRule?.declarations.width).toBe('min(380px, calc(100% - 2rem))');
+    expect(panelRule?.declarations['max-height']).toContain('var(--panel-max-h');
+    expect(findCssRule(cssBlocks, '.test-slider')).toBeNull();
+
+    const heroClasses = elementClasses(indexHtml, 'section', 'hero-readable');
+    expect(heroClasses).toContain('min-w-0');
+    expect(heroClasses).toContain('w-full');
+  });
+
+  it('lays out the hourly forecast as a non-scrolling 6-column grid with no horizontal drag', () => {
+    const stripRule = findCssRule(cssBlocks, '.hud-forecast-strip');
+    expect(stripRule).not.toBeNull();
+    expect(stripRule!.declarations.display).toBe('grid');
+    expect(stripRule!.declarations['grid-template-columns']).toBe('repeat(6, minmax(0, 1fr))');
+    expect(stripRule!.declarations['overflow-x']).toBeUndefined();
+    expect(stripRule!.declarations.overflow).toBe('visible');
+    expect(stripRule!.declarations['scroll-snap-type']).toBeUndefined();
+    expect(stripRule!.declarations['touch-action']).toBe('pan-y');
+
+    const chipRule = findCssRule(cssBlocks, '.forecast-chip');
+    expect(chipRule?.declarations['min-width']).toBe('0');
+    expect(chipRule?.declarations['scroll-snap-align']).toBeUndefined();
+
+    const stripClasses = elementClasses(indexHtml, 'div', 'id="hud-forecast-strip"');
+    expect(stripClasses).toContain('hud-forecast-strip');
+    expect(stripClasses!.some((cls) => cls.startsWith('overflow-x'))).toBe(false);
+  });
 });

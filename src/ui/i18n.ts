@@ -37,7 +37,6 @@ export interface I18nPack {
   testActiveLabel: string;
   testPanelTitle: string;
   testLiveBtn: string;
-  testStrikeBtn: string;
   globeTitle: string;
   globeSubtitle: string;
   globeMyLocation: string;
@@ -127,9 +126,8 @@ export const I18N: Record<Lang, I18nPack> = {
     detailVisibilityLabel: '가시거리',
     testToggleLabel: '대기 시뮬레이션',
     testActiveLabel: '시뮬레이션 중',
-    testPanelTitle: '대기 시뮬레이션 계기판',
+    testPanelTitle: '대기 시뮬레이션',
     testLiveBtn: '실시간 복귀',
-    testStrikeBtn: '번개 발생',
     globeTitle: '세계 주요 도시 실시간 관측',
     globeSubtitle: '도시 핀을 선택하면 해당 위치의 실시간 시각·하늘·날씨로 전환됩니다.',
     globeMyLocation: '현재 위치로',
@@ -149,10 +147,10 @@ export const I18N: Record<Lang, I18nPack> = {
     motionAutoLabel: '움직임: 자동 (시스템 연동)',
     motionReducedLabel: '움직임: 줄임',
     motionFullLabel: '움직임: 전체',
-    windPresetCalm: '고요 0.5m/s',
-    windPresetBreeze: '산들 3m/s',
-    windPresetGale: '강풍 9m/s',
-    windPresetStorm: '폭풍 16m/s',
+    windPresetCalm: '고요',
+    windPresetBreeze: '산들',
+    windPresetGale: '강풍',
+    windPresetStorm: '폭풍',
     presetStorm: '폭풍/태풍',
     presetBlizzard: '눈보라',
     presetHail: '우박',
@@ -229,9 +227,8 @@ export const I18N: Record<Lang, I18nPack> = {
     detailVisibilityLabel: 'Visibility',
     testToggleLabel: 'Atmosphere Lab',
     testActiveLabel: 'Simulating',
-    testPanelTitle: 'Atmospheric Simulation',
+    testPanelTitle: 'Atmosphere Lab',
     testLiveBtn: 'Return to Live',
-    testStrikeBtn: 'Trigger Lightning',
     globeTitle: 'Observe World Cities Live',
     globeSubtitle: 'Select a city pin to switch to its real-time local sky and weather.',
     globeMyLocation: 'My Location',
@@ -251,10 +248,10 @@ export const I18N: Record<Lang, I18nPack> = {
     motionAutoLabel: 'Motion: Auto',
     motionReducedLabel: 'Motion: Reduced',
     motionFullLabel: 'Motion: Full',
-    windPresetCalm: 'Calm 0.5m/s',
-    windPresetBreeze: 'Breeze 3m/s',
-    windPresetGale: 'Gale 9m/s',
-    windPresetStorm: 'Storm 16m/s',
+    windPresetCalm: 'Calm',
+    windPresetBreeze: 'Breeze',
+    windPresetGale: 'Gale',
+    windPresetStorm: 'Storm',
     presetStorm: 'Storm/Typhoon',
     presetBlizzard: 'Blizzard',
     presetHail: 'Hail',

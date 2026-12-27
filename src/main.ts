@@ -32,7 +32,7 @@ import { SkyCanvasEngine } from './engine/skyCanvas';
 import type { GlobeModal } from './ui/globeModal';
 import { DynamicBrandLogo } from './ui/dynamicLogo';
 import { HudController } from './ui/hud';
-import type { WeatherTestPanel, WeatherOverride } from './ui/weatherTestPanel';
+import type { WeatherBaseline, WeatherTestPanel, WeatherOverride } from './ui/weatherTestPanel';
 import { I18N, type I18nPack, type Lang } from './ui/i18n';
 import { isChromeFocusTarget, syncChromeInertState } from './ui/chromeVisibility';
 import { announceStatus } from './ui/liveRegion';
@@ -223,6 +223,21 @@ function bootstrap(): void {
   const getEffectiveWeather = () =>
     resolveEffectiveWeather(state.weather, state.weatherOverride);
 
+  const getWeatherBaseline = (hourFloat: number): WeatherBaseline => {
+    const live = resolveEffectiveWeather(state.weather, null);
+    return {
+      condition: live.condition,
+      intensity: live.intensity,
+      cloudCover: live.cloudCover,
+      windSpeedMs: live.windSpeedMs,
+      temperatureC: state.weather?.temperatureC ?? 20,
+      hourFloat,
+    };
+  };
+
+  const currentHourFloat = () =>
+    frameCache.getLocalTimeParts(new Date(), state.location.timeZone).hourFloat;
+
   let weatherRequestId = 0;
 
   async function syncWeatherForCurrentLocation(options?: {
@@ -384,18 +399,13 @@ function bootstrap(): void {
               state.weatherOverride = override;
               markHudDirty();
             },
-            onTriggerLightning: () => {
-              if (!effectiveReducedMotion) {
-                canvasEngine.triggerLightning();
-              }
-            },
             onOpenChange: (open) => {
               if (open) idleAutoHide.clear();
               else idleAutoHide.schedule();
             },
           });
           testPanel = panel;
-          panel.update(state.lang, state.weatherOverride);
+          panel.update(state.lang, state.weatherOverride, getWeatherBaseline(currentHourFloat()));
           return panel;
         })
         .catch((err) => {
@@ -486,7 +496,7 @@ function bootstrap(): void {
     replaceUrlState({ lang: next });
     applyChromeLabels(state.lang);
     globeModal?.update(state.lang, state.location.id);
-    testPanel?.update(state.lang, state.weatherOverride);
+    testPanel?.update(state.lang, state.weatherOverride, getWeatherBaseline(currentHourFloat()));
     if (state.location.source !== 'default') {
       enrichLocationNameInBackground(locationRequestId, state.location);
     }
@@ -1008,8 +1018,14 @@ function bootstrap(): void {
         weatherFailed: state.weatherFailed,
         weatherCached: state.weatherCached,
         reducedMotion: effectiveReducedMotion,
+        // Skip the current hour since the "Now" chip already covers it; show the next 5 hours.
         upcomingHours: state.weather
-          ? sliceUpcomingHours(state.weather.hourly, now.getTime(), state.weather.utcOffsetSeconds, 24)
+          ? sliceUpcomingHours(
+              state.weather.hourly,
+              now.getTime(),
+              state.weather.utcOffsetSeconds,
+              6,
+            ).slice(1)
           : [],
         nowcast: computeNowcast(state.weather, now.getTime()),
         selectedForecastHour: forecastPreviewHour,
@@ -1025,6 +1041,14 @@ function bootstrap(): void {
         engineLoading: !effectiveReducedMotion && !canvasEngine.ready && !canvasEngine.failed,
         skyCanvasReady: canvasEngine.ready,
       });
+
+      if (testPanel?.openState) {
+        testPanel.update(
+          state.lang,
+          state.weatherOverride,
+          getWeatherBaseline(timeParts.hourFloat),
+        );
+      }
 
       // Header logo + favicon follow the effective (incl. test-override)
       // condition; defer favicon encoding until hour transitions settle.

@@ -16,7 +16,7 @@ export interface WeatherOverrideInput {
   condition: WeatherCondition;
   intensity: WeatherIntensity;
   windSpeedMs?: number;
-  /** Test-panel cloud-cover slider (0..100); wins over the condition table. */
+  /** Test-panel cloud-cover preset (0..100); wins over the condition table. */
   cloudCover?: number;
 }
 

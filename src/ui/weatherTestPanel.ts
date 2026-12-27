@@ -19,7 +19,7 @@ export interface WeatherOverride {
   glassRain?: boolean;
   /** Simulated hour of day (0..24); unset = real time / tick preview. */
   timeHour?: number;
-  /** Cloud-cover slider (0..100); unset = condition table value. */
+  /** Cloud-cover preset (0..100); unset = condition table value. */
   cloudCover?: number;
   /** Temperature override (°C) driving frost/heat phenomena + HUD readout. */
   temperatureC?: number;
@@ -41,41 +41,28 @@ const TIME_PRESETS: ReadonlyArray<{
   { labelKey: 'timePresetMidnight', hour: 23.5 },
 ];
 
+const CLOUD_PRESETS: readonly number[] = [0, 25, 50, 75, 100];
+
 const TEMP_PRESETS: readonly number[] = [-15, 5, 20, 36];
 
-function fmtClock(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
+function formatHourLabel(hourFloat: number): string {
+  const totalMinutes = ((Math.round(hourFloat * 60) % 1440) + 1440) % 1440;
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-type SliderKind = 'time' | 'cloud' | 'temp';
-
-function formatSliderValueText(kind: SliderKind, value: number): string {
-  switch (kind) {
-    case 'time':
-      return fmtClock(value);
-    case 'cloud':
-      return `${value}%`;
-    case 'temp':
-      return `${value}°C`;
-  }
-}
-
-function syncSliderReadout(
-  slider: HTMLInputElement | null,
-  label: Element | null,
-  kind: SliderKind,
-  value: number,
-): void {
-  const valueText = formatSliderValueText(kind, value);
-  slider?.setAttribute('aria-valuetext', valueText);
-  if (label) label.textContent = valueText;
+export interface WeatherBaseline {
+  condition: WeatherCondition;
+  intensity: WeatherIntensity;
+  cloudCover: number;
+  windSpeedMs: number;
+  temperatureC: number;
+  hourFloat: number;
 }
 
 export interface WeatherTestCallbacks {
   onChangeOverride: (override: WeatherOverride | null) => void;
-  onTriggerLightning: () => void;
   onOpenChange?: (open: boolean) => void;
 }
 
@@ -127,6 +114,7 @@ const WIND_PRESETS: ReadonlyArray<{
 
 interface PanelDomRefs {
   titleEl: HTMLElement;
+  stateEl: HTMLElement;
   liveBtn: HTMLButtonElement;
   timeSectionLabel: HTMLElement;
   cloudSectionLabel: HTMLElement;
@@ -135,21 +123,19 @@ interface PanelDomRefs {
   intensitySectionLabel: HTMLElement;
   windSectionLabel: HTMLElement;
   specialSectionLabel: HTMLElement;
-  timeSlider: HTMLInputElement;
-  timeLabel: HTMLElement;
-  cloudSlider: HTMLInputElement;
-  cloudLabel: HTMLElement;
-  tempSlider: HTMLInputElement;
-  tempLabel: HTMLElement;
+  timeValueEl: HTMLElement;
+  cloudValueEl: HTMLElement;
+  tempValueEl: HTMLElement;
   timeButtons: HTMLButtonElement[];
+  cloudButtons: HTMLButtonElement[];
   tempButtons: HTMLButtonElement[];
   conditionButtons: HTMLButtonElement[];
   intensityButtons: HTMLButtonElement[];
   intensityFieldset: HTMLElement;
   windButtons: HTMLButtonElement[];
+  windNameEls: HTMLElement[];
   specialButtons: HTMLButtonElement[];
   glassToggleBtn: HTMLButtonElement;
-  strikeBtn: HTMLButtonElement;
   sectionCaptions: HTMLElement[];
 }
 
@@ -162,6 +148,8 @@ export class WeatherTestPanel {
   private refs: PanelDomRefs | null = null;
   private lang: Lang = 'ko';
   private override: WeatherOverride | null = null;
+  private baseline: WeatherBaseline | null = null;
+  private viewportObserver: ResizeObserver | null = null;
 
   public get openState(): boolean {
     return this.isOpen;
@@ -200,17 +188,22 @@ export class WeatherTestPanel {
         this.mount();
       }
       this.sync();
-    } else if (hadFocusInside) {
-      this.toggleBtn.focus({ preventScroll: true });
+      this.observeViewport();
+    } else {
+      this.unobserveViewport();
+      if (hadFocusInside) {
+        this.toggleBtn.focus({ preventScroll: true });
+      }
     }
     if (nextOpen !== wasOpen) {
       this.callbacks.onOpenChange?.(nextOpen);
     }
   }
 
-  public update(lang: Lang, override: WeatherOverride | null): void {
+  public update(lang: Lang, override: WeatherOverride | null, baseline?: WeatherBaseline): void {
     this.lang = lang;
     this.override = override;
+    if (baseline) this.baseline = baseline;
     this.container.setAttribute('aria-label', I18N[lang].testPanelTitle);
     if (this.isOpen) {
       if (!this.mounted) {
@@ -221,17 +214,23 @@ export class WeatherTestPanel {
   }
 
   private withPatch(patch: Partial<WeatherOverride>): WeatherOverride {
-    const base: WeatherOverride = this.override ?? { condition: 'clear', intensity: 'moderate' };
-    return { ...base, ...patch };
+    const base: WeatherOverride = this.override ?? {
+      condition: this.baseline?.condition ?? 'clear',
+      intensity: this.baseline?.intensity ?? 'moderate',
+    };
+    const next: WeatherOverride = { ...base, ...patch };
+    if (this.baseline && !('condition' in patch) && !('intensity' in patch)) {
+      next.cloudCover ??= base.cloudCover ?? this.baseline.cloudCover;
+      next.windSpeedMs ??= base.windSpeedMs ?? this.baseline.windSpeedMs;
+    }
+    return next;
   }
 
   private mount(): void {
-    const timeSliderValue = Math.round((((this.override?.timeHour ?? 12.07) % 24) + 24) % 24 * 60);
-    const cloudSliderValue = Math.round(this.override?.cloudCover ?? 60);
-    const tempSliderValue = Math.round(this.override?.temperatureC ?? 20);
-    const timeValueText = formatSliderValueText('time', timeSliderValue);
-    const cloudValueText = formatSliderValueText('cloud', cloudSliderValue);
-    const tempValueText = formatSliderValueText('temp', tempSliderValue);
+    const timeHour = this.override?.timeHour ?? this.baseline?.hourFloat ?? 12;
+    const timeValueText = formatHourLabel(timeHour);
+    const cloudValue = Math.round(this.override?.cloudCover ?? this.baseline?.cloudCover ?? 60);
+    const tempValue = Math.round(this.override?.temperatureC ?? this.baseline?.temperatureC ?? 20);
 
     const conditionButtons = CONDITIONS.map(
       (cond) => `
@@ -261,11 +260,11 @@ export class WeatherTestPanel {
       (preset) => `
         <button
           type="button"
-          class="test-chip-btn"
+          class="test-chip-btn test-wind-btn"
           data-wind-speed="${preset.speed}"
           data-active="false"
           aria-pressed="false"
-        ></button>
+        ><span class="test-wind-name"></span><span class="test-wind-meta">${preset.speed} m/s</span></button>
       `,
     ).join('');
 
@@ -293,6 +292,18 @@ export class WeatherTestPanel {
       `,
     ).join('');
 
+    const cloudButtons = CLOUD_PRESETS.map(
+      (cover) => `
+        <button
+          type="button"
+          class="test-chip-btn"
+          data-cloud-preset="${cover}"
+          data-active="false"
+          aria-pressed="false"
+        >${cover}%</button>
+      `,
+    ).join('');
+
     const tempButtons = TEMP_PRESETS.map(
       (temp) => `
         <button
@@ -310,6 +321,7 @@ export class WeatherTestPanel {
         <div class="flex items-center gap-2.5 min-w-0">
           <span class="test-panel-mark" aria-hidden="true"></span>
           <h2 class="test-panel-title"></h2>
+          <span id="weather-test-state" class="test-panel-state" data-active="false" aria-hidden="true">LIVE</span>
         </div>
         <button
           type="button"
@@ -321,55 +333,37 @@ export class WeatherTestPanel {
         ></button>
       </div>
 
-      <fieldset class="test-section-block test-time-row">
-        <legend class="test-section-label" data-section-label="time"></legend>
-        <span id="weather-test-time-label" class="test-slider-value">${timeValueText}</span>
+      <fieldset class="test-section-block">
+        <legend class="sr-only" data-section-label="time"></legend>
+        <div class="test-section-head">
+          <span class="test-section-caption" data-section-caption="time" aria-hidden="true"></span>
+          <span id="weather-test-time-label" class="test-value-readout" aria-hidden="true">${timeValueText}</span>
+        </div>
         <div class="test-segmented test-five-col">
           ${timeButtons}
         </div>
-        <input
-          id="weather-test-time-slider"
-          type="range"
-          min="0"
-          max="1439"
-          step="15"
-          value="${timeSliderValue}"
-          aria-valuetext="${timeValueText}"
-          class="test-slider"
-        />
       </fieldset>
 
-      <fieldset class="test-section-block test-inline-row">
-        <legend class="test-section-label" data-section-label="cloud"></legend>
-        <span id="weather-test-cloud-label" class="test-slider-value">${cloudValueText}</span>
-        <input
-          id="weather-test-cloud-slider"
-          type="range"
-          min="0"
-          max="100"
-          step="1"
-          value="${cloudSliderValue}"
-          aria-valuetext="${cloudValueText}"
-          class="test-slider"
-        />
+      <fieldset class="test-section-block test-cloud-row">
+        <legend class="sr-only" data-section-label="cloud"></legend>
+        <div class="test-section-head">
+          <span class="test-section-caption" data-section-caption="cloud" aria-hidden="true"></span>
+          <span id="weather-test-cloud-label" class="test-value-readout" aria-hidden="true">${cloudValue}%</span>
+        </div>
+        <div class="test-segmented test-five-col">
+          ${cloudButtons}
+        </div>
       </fieldset>
 
       <fieldset class="test-section-block test-temp-row">
-        <legend class="test-section-label" data-section-label="temp"></legend>
-        <span id="weather-test-temp-label" class="test-slider-value">${tempValueText}</span>
+        <legend class="sr-only" data-section-label="temp"></legend>
+        <div class="test-section-head">
+          <span class="test-section-caption" data-section-caption="temp" aria-hidden="true"></span>
+          <span id="weather-test-temp-label" class="test-value-readout" aria-hidden="true">${tempValue}°C</span>
+        </div>
         <div class="test-segmented test-four-col">
           ${tempButtons}
         </div>
-        <input
-          id="weather-test-temp-slider"
-          type="range"
-          min="-15"
-          max="40"
-          step="1"
-          value="${tempSliderValue}"
-          aria-valuetext="${tempValueText}"
-          class="test-slider"
-        />
       </fieldset>
 
       <fieldset class="test-section-block">
@@ -410,17 +404,10 @@ export class WeatherTestPanel {
           ></button>
         </div>
       </fieldset>
-
-      <div class="test-panel-foot">
-        <button
-          type="button"
-          id="weather-test-strike-btn"
-          class="test-strike-btn"
-        ></button>
-      </div>
     `;
 
     const titleEl = this.container.querySelector<HTMLElement>('.test-panel-title')!;
+    const stateEl = this.container.querySelector<HTMLElement>('#weather-test-state')!;
     const liveBtn = this.container.querySelector<HTMLButtonElement>('#weather-test-live-btn')!;
     const timeSectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="time"]')!;
     const cloudSectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="cloud"]')!;
@@ -429,27 +416,26 @@ export class WeatherTestPanel {
     const intensitySectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="intensity"]')!;
     const windSectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="wind"]')!;
     const specialSectionLabel = this.container.querySelector<HTMLElement>('[data-section-label="special"]')!;
-    const timeSlider = this.container.querySelector<HTMLInputElement>('#weather-test-time-slider')!;
-    const timeLabel = this.container.querySelector<HTMLElement>('#weather-test-time-label')!;
-    const cloudSlider = this.container.querySelector<HTMLInputElement>('#weather-test-cloud-slider')!;
-    const cloudLabel = this.container.querySelector<HTMLElement>('#weather-test-cloud-label')!;
-    const tempSlider = this.container.querySelector<HTMLInputElement>('#weather-test-temp-slider')!;
-    const tempLabel = this.container.querySelector<HTMLElement>('#weather-test-temp-label')!;
+    const timeValueEl = this.container.querySelector<HTMLElement>('#weather-test-time-label')!;
+    const cloudValueEl = this.container.querySelector<HTMLElement>('#weather-test-cloud-label')!;
+    const tempValueEl = this.container.querySelector<HTMLElement>('#weather-test-temp-label')!;
     const timeButtonsEls = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-time-hour]'));
+    const cloudButtonsEls = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-cloud-preset]'));
     const tempButtonsEls = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-temp-preset]'));
     const conditionButtonsEls = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-test-cond]'));
     const intensityButtonsEls = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-test-intensity]'));
     const intensityFieldset = this.container.querySelector<HTMLElement>('.test-intensity-row')!;
     const windButtonsEls = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-wind-speed]'));
+    const windNameEls = Array.from(this.container.querySelectorAll<HTMLElement>('.test-wind-name'));
     const specialButtonsEls = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-special]'));
     const glassToggleBtn = this.container.querySelector<HTMLButtonElement>('#weather-test-glass-toggle')!;
-    const strikeBtn = this.container.querySelector<HTMLButtonElement>('#weather-test-strike-btn')!;
     const sectionCaptions = Array.from(
       this.container.querySelectorAll<HTMLElement>('[data-section-caption]'),
     );
 
     this.refs = {
       titleEl,
+      stateEl,
       liveBtn,
       timeSectionLabel,
       cloudSectionLabel,
@@ -458,21 +444,19 @@ export class WeatherTestPanel {
       intensitySectionLabel,
       windSectionLabel,
       specialSectionLabel,
-      timeSlider,
-      timeLabel,
-      cloudSlider,
-      cloudLabel,
-      tempSlider,
-      tempLabel,
+      timeValueEl,
+      cloudValueEl,
+      tempValueEl,
       timeButtons: timeButtonsEls,
+      cloudButtons: cloudButtonsEls,
       tempButtons: tempButtonsEls,
       conditionButtons: conditionButtonsEls,
       intensityButtons: intensityButtonsEls,
       intensityFieldset,
       windButtons: windButtonsEls,
+      windNameEls,
       specialButtons: specialButtonsEls,
       glassToggleBtn,
-      strikeBtn,
       sectionCaptions,
     };
     this.mounted = true;
@@ -496,10 +480,7 @@ export class WeatherTestPanel {
       btn.addEventListener('click', () => {
         if (btn.disabled) return;
         const intensity = btn.dataset.testIntensity as WeatherIntensity;
-        this.override = this.withPatch({
-          condition: this.override?.condition ?? 'rain',
-          intensity,
-        });
+        this.override = this.withPatch({ intensity });
         this.callbacks.onChangeOverride(this.override);
         this.sync();
       });
@@ -508,7 +489,6 @@ export class WeatherTestPanel {
     windButtonsEls.forEach((btn) => {
       btn.addEventListener('click', () => {
         this.override = this.withPatch({
-          condition: this.override?.condition ?? 'rain',
           windSpeedMs: Number(btn.dataset.windSpeed),
         });
         this.callbacks.onChangeOverride(this.override);
@@ -524,35 +504,20 @@ export class WeatherTestPanel {
       });
     });
 
+    cloudButtonsEls.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.override = this.withPatch({ cloudCover: Number(btn.dataset.cloudPreset) });
+        this.callbacks.onChangeOverride(this.override);
+        this.sync();
+      });
+    });
+
     tempButtonsEls.forEach((btn) => {
       btn.addEventListener('click', () => {
         this.override = this.withPatch({ temperatureC: Number(btn.dataset.tempPreset) });
         this.callbacks.onChangeOverride(this.override);
         this.sync();
       });
-    });
-
-    // Slider input fires continuously: update state + in-place DOM sync only,
-    // never re-render (that would tear the drag handle out mid-gesture).
-    timeSlider.addEventListener('input', () => {
-      const mins = Number(timeSlider.value);
-      this.override = this.withPatch({ timeHour: mins / 60 });
-      this.callbacks.onChangeOverride(this.override);
-      this.sync();
-    });
-
-    cloudSlider.addEventListener('input', () => {
-      const value = Number(cloudSlider.value);
-      this.override = this.withPatch({ cloudCover: value });
-      this.callbacks.onChangeOverride(this.override);
-      this.sync();
-    });
-
-    tempSlider.addEventListener('input', () => {
-      const value = Number(tempSlider.value);
-      this.override = this.withPatch({ temperatureC: value });
-      this.callbacks.onChangeOverride(this.override);
-      this.sync();
     });
 
     specialButtonsEls.forEach((btn) => {
@@ -577,16 +542,12 @@ export class WeatherTestPanel {
 
     glassToggleBtn.addEventListener('click', () => {
       this.override = this.withPatch({
-        condition: this.override?.condition ?? 'rain',
         glassRain: !(this.override?.glassRain ?? false),
       });
       this.callbacks.onChangeOverride(this.override);
       this.sync();
     });
 
-    strikeBtn.addEventListener('click', () => {
-      this.callbacks.onTriggerLightning();
-    });
   }
 
   private setChipActive(btn: HTMLButtonElement, active: boolean): void {
@@ -595,10 +556,57 @@ export class WeatherTestPanel {
     btn.setAttribute('aria-pressed', val);
   }
 
+  private updateMaxHeight(): void {
+    const parent = this.container.parentElement;
+    if (
+      !parent ||
+      typeof parent.getBoundingClientRect !== 'function' ||
+      !this.container.style ||
+      typeof this.container.style.setProperty !== 'function' ||
+      typeof document === 'undefined'
+    ) {
+      return;
+    }
+    const footerTop = parent.getBoundingClientRect().top;
+    const headerEl =
+      typeof document.querySelector === 'function'
+        ? document.querySelector<HTMLElement>('#app-header')
+        : null;
+    const headerBottom =
+      headerEl && typeof headerEl.getBoundingClientRect === 'function'
+        ? Math.max(0, headerEl.getBoundingClientRect().bottom)
+        : 0;
+    const maxH = Math.max(160, Math.floor(footerTop - headerBottom - 14));
+    this.container.style.setProperty('--panel-max-h', `${maxH}px`);
+  }
+
+  private readonly onWindowResize = (): void => {
+    this.updateMaxHeight();
+  };
+
+  private observeViewport(): void {
+    this.updateMaxHeight();
+    const parent = this.container.parentElement;
+    if (!this.viewportObserver && typeof ResizeObserver !== 'undefined' && parent) {
+      this.viewportObserver = new ResizeObserver(() => this.updateMaxHeight());
+      this.viewportObserver.observe(parent);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('resize', this.onWindowResize);
+      window.addEventListener('resize', this.onWindowResize);
+    }
+  }
+
+  private unobserveViewport(): void {
+    this.viewportObserver?.disconnect();
+    this.viewportObserver = null;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('resize', this.onWindowResize);
+    }
+  }
+
   private focusFallbackControl(): void {
-    const fallback = this.container.querySelector<HTMLElement>(
-      'button:not(:disabled), input:not(:disabled)',
-    );
+    const fallback = this.container.querySelector<HTMLElement>('button:not(:disabled)');
     fallback?.focus();
   }
 
@@ -606,8 +614,8 @@ export class WeatherTestPanel {
     if (!this.refs) return;
     const refs = this.refs;
     const pack = I18N[this.lang];
-    const activeCondition = this.override?.condition ?? null;
-    const activeIntensity = this.override?.intensity ?? 'moderate';
+    const activeCondition = this.override?.condition ?? this.baseline?.condition ?? null;
+    const activeIntensity = this.override?.intensity ?? this.baseline?.intensity ?? 'moderate';
     const intensityDisabled = activeCondition === 'clear';
     const isLive = this.override === null;
     const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
@@ -625,6 +633,15 @@ export class WeatherTestPanel {
     refs.specialSectionLabel.textContent = pack.specialSectionLabel;
     refs.sectionCaptions.forEach((caption) => {
       switch (caption.dataset.sectionCaption) {
+        case 'time':
+          caption.textContent = pack.timeSectionLabel;
+          break;
+        case 'cloud':
+          caption.textContent = pack.cloudSectionLabel;
+          break;
+        case 'temp':
+          caption.textContent = pack.tempSectionLabel;
+          break;
         case 'condition':
           caption.textContent = pack.conditionSectionLabel;
           break;
@@ -639,13 +656,11 @@ export class WeatherTestPanel {
           break;
       }
     });
-    refs.timeSlider.setAttribute('aria-label', pack.timeSectionLabel);
-    refs.cloudSlider.setAttribute('aria-label', pack.cloudSectionLabel);
-    refs.tempSlider.setAttribute('aria-label', pack.tempSectionLabel);
     refs.glassToggleBtn.textContent = pack.glassToggleLabel;
-    refs.strikeBtn.textContent = pack.testStrikeBtn;
 
-    // Live button state
+    // Live button and status state
+    refs.stateEl.textContent = isLive ? 'LIVE' : 'SIM';
+    refs.stateEl.dataset.active = isLive ? 'false' : 'true';
     if (isLive && activeEl === refs.liveBtn) {
       lostFocus = true;
     }
@@ -657,40 +672,33 @@ export class WeatherTestPanel {
       refs.liveBtn.removeAttribute('aria-disabled');
     }
 
-    // Time presets and slider
+    // Time presets
     TIME_PRESETS.forEach((preset, idx) => {
       const btn = refs.timeButtons[idx];
       if (!btn) return;
       btn.textContent = pack[preset.labelKey];
       this.setChipActive(btn, this.override?.timeHour === preset.hour);
     });
-    const timeSliderValue = Math.round((((this.override?.timeHour ?? 12.07) % 24) + 24) % 24 * 60);
-    const timeSliderStr = String(timeSliderValue);
-    if (refs.timeSlider.value !== timeSliderStr) {
-      refs.timeSlider.value = timeSliderStr;
-    }
-    syncSliderReadout(refs.timeSlider, refs.timeLabel, 'time', timeSliderValue);
+    const timeHour = this.override?.timeHour ?? this.baseline?.hourFloat ?? 12;
+    refs.timeValueEl.textContent = formatHourLabel(timeHour);
 
-    // Cloud slider
-    const cloudSliderValue = Math.round(this.override?.cloudCover ?? 60);
-    const cloudSliderStr = String(cloudSliderValue);
-    if (refs.cloudSlider.value !== cloudSliderStr) {
-      refs.cloudSlider.value = cloudSliderStr;
-    }
-    syncSliderReadout(refs.cloudSlider, refs.cloudLabel, 'cloud', cloudSliderValue);
+    // Cloud presets
+    const effectiveCloud = Math.round(this.override?.cloudCover ?? this.baseline?.cloudCover ?? 60);
+    refs.cloudValueEl.textContent = `${effectiveCloud}%`;
+    CLOUD_PRESETS.forEach((cover, idx) => {
+      const btn = refs.cloudButtons[idx];
+      if (!btn) return;
+      this.setChipActive(btn, effectiveCloud === cover);
+    });
 
-    // Temp presets and slider
+    // Temp presets
+    const effectiveTempC = this.override?.temperatureC ?? this.baseline?.temperatureC;
     TEMP_PRESETS.forEach((temp, idx) => {
       const btn = refs.tempButtons[idx];
       if (!btn) return;
-      this.setChipActive(btn, this.override?.temperatureC === temp);
+      this.setChipActive(btn, effectiveTempC === temp);
     });
-    const tempSliderValue = Math.round(this.override?.temperatureC ?? 20);
-    const tempSliderStr = String(tempSliderValue);
-    if (refs.tempSlider.value !== tempSliderStr) {
-      refs.tempSlider.value = tempSliderStr;
-    }
-    syncSliderReadout(refs.tempSlider, refs.tempLabel, 'temp', tempSliderValue);
+    refs.tempValueEl.textContent = `${Math.round(effectiveTempC ?? 20)}°C`;
 
     // Condition buttons
     CONDITIONS.forEach((cond, idx) => {
@@ -706,7 +714,7 @@ export class WeatherTestPanel {
       const btn = refs.intensityButtons[idx];
       if (!btn) return;
       btn.textContent = pack.intensities[lvl];
-      this.setChipActive(btn, this.override !== null && activeIntensity === lvl);
+      this.setChipActive(btn, !intensityDisabled && activeIntensity === lvl);
       if (intensityDisabled && activeEl === btn) {
         lostFocus = true;
       }
@@ -717,8 +725,12 @@ export class WeatherTestPanel {
     WIND_PRESETS.forEach((preset, idx) => {
       const btn = refs.windButtons[idx];
       if (!btn) return;
-      btn.textContent = pack[preset.labelKey];
-      this.setChipActive(btn, this.override?.windSpeedMs === preset.speed);
+      const nameEl = refs.windNameEls[idx];
+      if (nameEl) nameEl.textContent = pack[preset.labelKey];
+      this.setChipActive(
+        btn,
+        (this.override?.windSpeedMs ?? this.baseline?.windSpeedMs) === preset.speed,
+      );
     });
 
     // Special presets and glass toggle
