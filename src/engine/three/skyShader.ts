@@ -1,4 +1,4 @@
-import { ShaderMaterial, type IUniform } from 'three';
+import type { ShaderMaterialSpec } from './gl';
 import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
 import { QUAD_VERTEX_SHADER } from './shaderCommon';
 
@@ -264,8 +264,8 @@ void main() {
 }
 `;
 
-export function createSkyMaterial(shared: Record<string, IUniform>): ShaderMaterial {
-  return new ShaderMaterial({
+export function createSkyMaterial(shared: Record<string, { value: unknown }>): ShaderMaterialSpec {
+  return {
     vertexShader: QUAD_VERTEX_SHADER,
     fragmentShader: SKY_FRAGMENT_SHADER,
     uniforms: {
@@ -295,7 +295,10 @@ export function createSkyMaterial(shared: Record<string, IUniform>): ShaderMater
       uMouseVel: shared.uMouseVel,
       uMouseSpeed: shared.uMouseSpeed,
     },
+    transparent: false,
     depthWrite: false,
     depthTest: false,
-  });
+    blending: 'none',
+    side: 'front',
+  };
 }

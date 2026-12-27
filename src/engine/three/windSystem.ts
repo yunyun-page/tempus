@@ -1,4 +1,4 @@
-import { Vector2 } from 'three';
+import { Vec2 } from './math';
 import { clamp01 } from './shaderCommon';
 
 /**
@@ -15,8 +15,8 @@ export interface WindFrame {
   gust: number;
   /** smoothed * (1 + gust * 0.9) — the instantaneous felt wind. */
   effectiveSpeed: number;
-  /** Accumulated wind offset in shader UV units (shared Vector2). */
-  windOffset: Vector2;
+  /** Accumulated wind offset in shader UV units (shared Vec2). */
+  windOffset: Vec2;
   /** Accumulated cloud domain-warp clock. */
   warpClock: number;
   /** Accumulated rain fall clock (gust-weighted). */
@@ -30,7 +30,7 @@ export interface WindFrame {
 }
 
 export class WindSystem {
-  public readonly windOffset = new Vector2(0, 0);
+  public readonly windOffset = new Vec2(0, 0);
   public warpClock = 0;
   public rainClock = 0;
   public snowFallClock = 0;

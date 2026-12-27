@@ -1,4 +1,4 @@
-import { Color, Mesh, Scene, Vector2, type IUniform } from 'three';
+import { Color, Mesh, Scene, Vector2, type IUniform } from '../three/compat';
 import { describe, expect, it } from 'vitest';
 import {
   GLASS_DROPLET_FRAGMENT,
@@ -145,10 +145,10 @@ describe('WeatherSystem glass geometry', () => {
       return geo?.getAttribute?.('aSlot') !== undefined;
     }) as Mesh | undefined;
     expect(dropletMesh).toBeDefined();
-    expect(dropletMesh!.geometry.getAttribute('aSlot').count).toBe(GLASS_DROPLET_INSTANCES * 4);
-    expect(dropletMesh!.geometry.getAttribute('aGhost').count).toBe(GLASS_DROPLET_INSTANCES * 4);
+    expect(dropletMesh!.geometry.getAttribute('aSlot')!.count).toBe(GLASS_DROPLET_INSTANCES * 4);
+    expect(dropletMesh!.geometry.getAttribute('aGhost')!.count).toBe(GLASS_DROPLET_INSTANCES * 4);
     expect(dropletMesh!.geometry.getIndex()?.count).toBe(GLASS_DROPLET_INSTANCES * 6);
-    expect(dropletMesh!.geometry.getAttribute('position').itemSize).toBe(3);
+    expect(dropletMesh!.geometry.getAttribute('position')!.itemSize).toBe(3);
     dropletMesh!.geometry.computeBoundingSphere();
     expect(Number.isFinite(dropletMesh!.geometry.boundingSphere!.radius)).toBe(true);
 
@@ -157,9 +157,9 @@ describe('WeatherSystem glass geometry', () => {
       return geo?.getAttribute?.('aUv') !== undefined;
     }) as Mesh | undefined;
     expect(frostMesh).toBeDefined();
-    expect(frostMesh!.geometry.getAttribute('aUv').count).toBe(4 * 4);
+    expect(frostMesh!.geometry.getAttribute('aUv')!.count).toBe(4 * 4);
     expect(frostMesh!.geometry.getIndex()?.count).toBe(4 * 6);
-    expect(frostMesh!.geometry.getAttribute('position').itemSize).toBe(3);
+    expect(frostMesh!.geometry.getAttribute('position')!.itemSize).toBe(3);
     frostMesh!.geometry.computeBoundingSphere();
     expect(Number.isFinite(frostMesh!.geometry.boundingSphere!.radius)).toBe(true);
     expect(GLASS_FROST_VERTEX).toContain('gl_Position = vec4(aUv * 2.0 - 1.0, 0.0, 1.0);');

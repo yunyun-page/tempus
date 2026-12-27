@@ -1,19 +1,7 @@
-import {
-  Color,
-  LinearFilter,
-  Mesh,
-  NoToneMapping,
-  PerspectiveCamera,
-  PlaneGeometry,
-  Scene,
-  ShaderMaterial,
-  Vector2,
-  Vector3,
-  WebGLRenderer,
-  WebGLRenderTarget,
-  type DataTexture,
-  type IUniform,
-} from 'three';
+import { Gl, type ShaderMaterialSpec, type Texture2D } from './gl';
+import { drawObject } from './glAdapter';
+import { Color, Mat4, Vec2, Vec3, frustumHeightAt, perspectiveMatrix } from './math';
+import { Scene, Mesh, PlaneGeometry } from './compat';
 import { overcastFor, type WeatherCondition, type WeatherIntensity } from '../skyPalette';
 import { getMoonPhase } from '../solar';
 import { createSkyMaterial } from './skyShader';
@@ -54,7 +42,6 @@ export interface SkyRenderState {
   sunriseHour: number;
   sunsetHour: number;
   solarElevationDeg: number;
-  /** Altitude to shade with (differs from real while a tick preview is active). */
   shaderSunAltitudeDeg?: number;
   sunAzimuthDeg?: number;
   condition: WeatherCondition;
@@ -128,7 +115,7 @@ export function stepCloudOpacity(
 }
 
 /** Compass azimuth + elevation -> camera-space direction (camera faces south). */
-function directionFromAzAlt(azimuthDeg: number, altitudeDeg: number, out: Vector3): Vector3 {
+function directionFromAzAlt(azimuthDeg: number, altitudeDeg: number, out: Vec3): Vec3 {
   const az = (azimuthDeg * Math.PI) / 180;
   const alt = (altitudeDeg * Math.PI) / 180;
   return out
@@ -137,27 +124,31 @@ function directionFromAzAlt(azimuthDeg: number, altitudeDeg: number, out: Vector
 }
 
 /**
- * Three.js scene: sky shader quad, FBM cloud quad, GPU weather particles,
+ * Raw WebGL2 sky engine: sky shader quad, FBM cloud quad, GPU weather particles,
  * rising fog sheet and fractal lightning. Constructed lazily by the facade
  * after the dynamic chunk loads; the CSS gradient underneath carries the
  * first paint so there is never a spinner or blank frame.
  */
-export class ThreeSkyRenderer {
-  private renderer: WebGLRenderer;
+export class SkyRenderer {
+  private gl: Gl;
   private scene = new Scene();
-  private camera: PerspectiveCamera;
-  private skyMesh: Mesh;
-  private skyMaterial: ShaderMaterial;
-  private cloudMesh: Mesh;
-  private cloudMaterial: ShaderMaterial;
   private cloudScene = new Scene();
-  private cloudTarget: WebGLRenderTarget;
+  private skyMesh: Mesh;
+  private skyMaterial: ShaderMaterialSpec;
+  private cloudMesh: Mesh;
+  private cloudMaterial: ShaderMaterialSpec;
+  private cloudTarget: {
+    texture: Texture2D;
+    framebuffer: WebGLFramebuffer | null;
+    width: number;
+    height: number;
+  };
   private cloudComposite: Mesh;
-  private cloudCompositeMaterial: ShaderMaterial;
-  private cloudNoiseLut: DataTexture;
+  private cloudCompositeMaterial: ShaderMaterialSpec;
+  private cloudNoiseLut: Texture2D;
   private weather: WeatherSystem;
   private wind = new WindSystem();
-  private shared: Record<string, IUniform>;
+  private shared: Record<string, { value: unknown }>;
 
   private time = 0;
   private lastW = 0;
@@ -190,42 +181,34 @@ export class ThreeSkyRenderer {
   private overcast = 0;
   private camX = 0;
   private camY = 0;
-  private mouseSmooth = new Vector2(0, 0);
+  private mouseSmooth = new Vec2(0, 0);
   private coarsePointer = isCoarsePointer();
   private prevPointer = { x: 0, y: 0, has: false };
-  private mouseVelVec = new Vector2(0, 0);
-  private mouseUvSmooth = new Vector2(0.5, 0.5);
-  private tmpVel = new Vector2();
-  private tmpUv = new Vector2();
-  private sunDir = new Vector3(0, 1, 0);
-  private moonDir = new Vector3(0, -1, 0);
+  private mouseVelVec = new Vec2(0, 0);
+  private mouseUvSmooth = new Vec2(0.5, 0.5);
+  private tmpVel = new Vec2();
+  private tmpUv = new Vec2();
+  private sunDir = new Vec3(0, 1, 0);
+  private moonDir = new Vec3(0, -1, 0);
   private moonDate = new Date();
   private dprCap: number;
+
+  private viewMat = new Mat4();
+  private projMat = new Mat4();
+  private modelMat = new Mat4();
+  private mvMat = new Mat4();
+  private worldMat = new Mat4();
 
   constructor(
     private canvas: HTMLCanvasElement,
     options?: { qualityTier?: QualityTier },
   ) {
     this.dprCap = dprCapForTier(options?.qualityTier ?? 'high');
-    this.renderer = new WebGLRenderer({
-      canvas,
-      antialias: false,
-      alpha: false,
-      depth: false,
-      powerPreference: 'default',
-      stencil: false,
-    });
-    this.renderer.autoClear = false;
-    this.renderer.setPixelRatio(this.clampedDpr());
-    this.renderer.toneMapping = NoToneMapping;
-
-    this.camera = new PerspectiveCamera(FOV_DEG, 1, 0.1, 160);
-    this.camera.position.set(0, 0, CAMERA_Z);
-    this.camera.lookAt(0, 0, -10);
+    this.gl = new Gl(canvas);
 
     this.shared = {
       uTime: { value: 0 },
-      uResolution: { value: new Vector2(1, 1) },
+      uResolution: { value: new Vec2(1, 1) },
       uPixelRatio: { value: this.clampedDpr() },
       uSunDirection: { value: this.sunDir },
       uMoonDirection: { value: this.moonDir },
@@ -252,17 +235,17 @@ export class ThreeSkyRenderer {
       uFrostIntensity: { value: 0 },
       uOvercast: { value: 0 },
       uCloudSeed: {
-        value: new Vector2(
+        value: new Vec2(
           (Date.now() % 100000) / 1000,
           ((Date.now() % 100000) / 1000) * 1.71,
         ),
       },
       uMouseUv: { value: this.mouseUvSmooth },
-      uMouseVel: { value: new Vector2(0, 0) },
+      uMouseVel: { value: new Vec2(0, 0) },
       uMouseSpeed: { value: 0 },
       uMouse: { value: this.mouseSmooth },
       uFlash: { value: 0 },
-      uFlashPos: { value: new Vector2(0.7, 0.78) },
+      uFlashPos: { value: new Vec2(0.7, 0.78) },
       uMist: { value: 0 },
     };
 
@@ -273,7 +256,7 @@ export class ThreeSkyRenderer {
     this.skyMesh.renderOrder = 0;
     this.scene.add(this.skyMesh);
 
-    this.cloudNoiseLut = createCloudNoiseLut();
+    this.cloudNoiseLut = createCloudNoiseLut(this.gl);
     this.cloudMaterial = createCloudMaterial(this.shared, this.cloudNoiseLut);
     this.cloudMesh = new Mesh(new PlaneGeometry(2, 2), this.cloudMaterial);
     this.cloudMesh.frustumCulled = false;
@@ -281,22 +264,32 @@ export class ThreeSkyRenderer {
     this.cloudMesh.visible = false;
     this.cloudScene.add(this.cloudMesh);
 
-    // The cloud deck renders into a half-resolution target (4× fewer
+    // The cloud deck renders into a half-resolution target (4x fewer
     // fragments) and is upsampled by a screen-space composite quad.
-    this.cloudTarget = new WebGLRenderTarget(1, 1, {
-      minFilter: LinearFilter,
-      magFilter: LinearFilter,
-      depthBuffer: false,
-      stencilBuffer: false,
-    });
-    this.cloudCompositeMaterial = new ShaderMaterial({
+    const g = this.gl.gl;
+    const rtTex = this.gl.createTexture2D(1, 1, null);
+    g.bindTexture(g.TEXTURE_2D, rtTex);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+    const fbo = g.createFramebuffer();
+    g.bindFramebuffer(g.FRAMEBUFFER, fbo);
+    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, rtTex, 0);
+    g.bindFramebuffer(g.FRAMEBUFFER, null);
+    this.cloudTarget = {
+      texture: { glTexture: rtTex, width: 1, height: 1 },
+      framebuffer: fbo,
+      width: 1,
+      height: 1,
+    };
+
+    this.cloudCompositeMaterial = {
       vertexShader: CLOUD_COMPOSITE_VERTEX,
       fragmentShader: CLOUD_COMPOSITE_FRAGMENT,
       uniforms: { uCloudTex: { value: this.cloudTarget.texture } },
       transparent: true,
-      depthWrite: false,
-      depthTest: false,
-    });
+      blending: 'normal',
+      side: 'front',
+    };
     this.cloudComposite = new Mesh(new PlaneGeometry(2, 2), this.cloudCompositeMaterial);
     this.cloudComposite.frustumCulled = false;
     this.cloudComposite.renderOrder = 5;
@@ -341,7 +334,7 @@ export class ThreeSkyRenderer {
   }
 
   private frustumHeightAt(dist: number): number {
-    return 2 * Math.tan((FOV_DEG * Math.PI) / 360) * dist;
+    return frustumHeightAt(FOV_DEG, dist);
   }
 
   private queueResize(w: number, h: number, dpr: number): void {
@@ -413,19 +406,33 @@ export class ThreeSkyRenderer {
     this.lastH = h;
     this.lastDpr = dpr;
 
-    this.renderer.setPixelRatio(dpr);
-    this.renderer.setSize(w, h, false);
-    this.cloudTarget.setSize(
-      Math.max(1, Math.round(w * dpr * CLOUD_RT_SCALE)),
-      Math.max(1, Math.round(h * dpr * CLOUD_RT_SCALE)),
-    );
-    this.camera.aspect = w / Math.max(h, 1);
-    this.camera.updateProjectionMatrix();
+    const g = this.gl.gl;
+    this.canvas.width = Math.floor(w * dpr);
+    this.canvas.height = Math.floor(h * dpr);
+    g.viewport(0, 0, this.canvas.width, this.canvas.height);
 
-    (this.shared.uResolution.value as Vector2).set(w, h);
+    const rtW = Math.max(1, Math.round(w * dpr * CLOUD_RT_SCALE));
+    const rtH = Math.max(1, Math.round(h * dpr * CLOUD_RT_SCALE));
+    const rtTex = this.gl.createTexture2D(rtW, rtH, null);
+    g.bindTexture(g.TEXTURE_2D, rtTex);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+    this.gl.deleteTexture(this.cloudTarget.texture.glTexture);
+    this.cloudTarget.texture.glTexture = rtTex;
+    this.cloudTarget.texture.width = rtW;
+    this.cloudTarget.texture.height = rtH;
+    this.cloudTarget.width = rtW;
+    this.cloudTarget.height = rtH;
+    g.bindFramebuffer(g.FRAMEBUFFER, this.cloudTarget.framebuffer);
+    g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, rtTex, 0);
+    g.bindFramebuffer(g.FRAMEBUFFER, null);
+
+    const aspect = w / Math.max(h, 1);
+    this.projMat = perspectiveMatrix(FOV_DEG, aspect, 0.1, 160);
+
+    (this.shared.uResolution.value as Vec2).set(w, h);
     this.shared.uPixelRatio.value = dpr;
 
-    const aspect = this.camera.aspect;
     const skyH = this.frustumHeightAt(CAMERA_Z + 20);
     this.skyMesh.scale.set((skyH * aspect * 1.04) / 2, (skyH * 1.04) / 2, 1);
     const cloudH = this.frustumHeightAt(CAMERA_Z + 16);
@@ -434,6 +441,70 @@ export class ThreeSkyRenderer {
     const fogH = this.frustumHeightAt(CAMERA_Z + 7);
     const boltH = this.frustumHeightAt(CAMERA_Z + 9);
     this.weather.setLayout(fogH * aspect, fogH, boltH * aspect, boltH);
+  }
+
+  /** Builds per-frame camera matrices (eye -> target lookAt, same as three.js). */
+  private cameraMats(): { view: Float32Array; proj: Float32Array; cx: number; cy: number; cz: number } {
+    const eyeX = this.camX;
+    const eyeY = this.camY;
+    const eyeZ = CAMERA_Z;
+    this.worldMat.lookAt(eyeX, eyeY, eyeZ, this.camX * 0.3, this.camY * 0.3, -10);
+    this.worldMat.setPosition(eyeX, eyeY, eyeZ);
+    this.viewMat.copy(this.worldMat).invert();
+    return {
+      view: Float32Array.from(this.viewMat.elements),
+      proj: Float32Array.from(this.projMat.elements),
+      cx: eyeX,
+      cy: eyeY,
+      cz: eyeZ,
+    };
+  }
+
+  private modelMats(mesh: Mesh): {
+    model: Float32Array;
+    modelView: Float32Array;
+  } {
+    const sx = mesh.scale.x;
+    const sy = mesh.scale.y;
+    const sz = mesh.scale.z;
+    const tx = mesh.position.x;
+    const ty = mesh.position.y;
+    const tz = mesh.position.z;
+    const model = new Float32Array([
+      sx, 0, 0, 0,
+      0, sy, 0, 0,
+      0, 0, sz, 0,
+      tx, ty, tz, 1,
+    ]);
+    this.modelMat.elements.set([
+      sx, 0, 0, 0,
+      0, sy, 0, 0,
+      0, 0, sz, 0,
+      tx, ty, tz, 1,
+    ]);
+    this.mvMat.multiplyMatrices(this.viewMat, this.modelMat);
+    return { model, modelView: Float32Array.from(this.mvMat.elements) };
+  }
+
+  private drawWith(mesh: Mesh, material: ShaderMaterialSpec, matsView: Float32Array, matsProj: Float32Array, cx: number, cy: number, cz: number, screen: boolean): void {
+    const m = this.modelMats(mesh);
+    drawObject(this.gl, mesh, material, {
+      model: m.model,
+      modelView: m.modelView,
+      view: matsView,
+      proj: matsProj,
+      cameraX: cx,
+      cameraY: cy,
+      cameraZ: cz,
+    }, screen);
+  }
+
+  private curVp = '';
+  private setVp(x: number, y: number, w: number, h: number): void {
+    const key = `${x},${y},${w},${h}`;
+    if (this.curVp === key) return;
+    this.curVp = key;
+    this.gl.gl.viewport(x, y, w, h);
   }
 
   public render(rawDt: number, state: SkyRenderState, pointer: SkyPointer): void {
@@ -476,7 +547,7 @@ export class ThreeSkyRenderer {
     const uniformsEarly = this.shared;
     uniformsEarly.uMouseSpeed.value = strength;
     const inv = speedPx > 0.001 ? strength / speedPx : 0;
-    (uniformsEarly.uMouseVel.value as Vector2).set(
+    (uniformsEarly.uMouseVel.value as Vec2).set(
       this.mouseVelVec.x * inv,
       -this.mouseVelVec.y * inv,
     );
@@ -487,9 +558,9 @@ export class ThreeSkyRenderer {
     const lerpK = 1 - Math.exp(-dt * 3);
     this.camX += (ndcX * 0.55 - this.camX) * lerpK;
     this.camY += (-ndcY * 0.35 - this.camY) * lerpK;
-    this.camera.position.set(this.camX, this.camY, CAMERA_Z);
-    this.camera.lookAt(this.camX * 0.3, this.camY * 0.3, -10);
     this.mouseSmooth.set(ndcX * 0.5, -ndcY * 0.5);
+
+    const cam = this.cameraMats();
 
     // --- Shared uniforms ---
     const uniforms = this.shared;
@@ -646,14 +717,24 @@ export class ThreeSkyRenderer {
       glass: this.phenom.glass,
       frost: this.phenom.frost,
     });
+
+    const g = this.gl.gl;
     if (cloud.visible) {
-      this.renderer.setRenderTarget(this.cloudTarget);
-      this.renderer.setClearColor(0x000000, 0);
-      this.renderer.clear();
-      this.renderer.render(this.cloudScene, this.camera);
-      this.renderer.setRenderTarget(null);
+      g.bindFramebuffer(g.FRAMEBUFFER, this.cloudTarget.framebuffer);
+      this.setVp(0, 0, this.cloudTarget.width, this.cloudTarget.height);
+      g.clearColor(0, 0, 0, 0);
+      g.clear(g.COLOR_BUFFER_BIT);
+      this.drawWith(this.cloudMesh, this.cloudMaterial, cam.view, cam.proj, cam.cx, cam.cy, cam.cz, false);
+      g.bindFramebuffer(g.FRAMEBUFFER, null);
+      this.setVp(0, 0, this.canvas.width, this.canvas.height);
+    } else {
+      this.setVp(0, 0, this.canvas.width, this.canvas.height);
     }
-    this.renderer.render(this.scene, this.camera);
+    this.drawWith(this.skyMesh, this.skyMaterial, cam.view, cam.proj, cam.cx, cam.cy, cam.cz, true);
+    if (this.cloudComposite.visible) {
+      this.drawWith(this.cloudComposite, this.cloudCompositeMaterial, cam.view, cam.proj, cam.cx, cam.cy, cam.cz, true);
+    }
+    this.weather.drawAll(this.gl, cam.view, cam.proj, cam.cx, cam.cy, cam.cz, true);
   }
 
   public triggerLightning(clientX?: number): void {
@@ -670,14 +751,8 @@ export class ThreeSkyRenderer {
     }
     this.unbindDprListener();
     this.weather.dispose();
-    this.skyMesh.geometry.dispose();
-    this.skyMaterial.dispose();
-    this.cloudMesh.geometry.dispose();
-    this.cloudMaterial.dispose();
-    this.cloudComposite.geometry.dispose();
-    this.cloudCompositeMaterial.dispose();
-    this.cloudTarget.dispose();
-    this.cloudNoiseLut.dispose();
-    this.renderer.dispose();
+    this.gl.deleteTexture(this.cloudNoiseLut.glTexture);
+    this.gl.deleteTexture(this.cloudTarget.texture.glTexture);
+    if (this.cloudTarget.framebuffer) this.gl.gl.deleteFramebuffer(this.cloudTarget.framebuffer);
   }
 }

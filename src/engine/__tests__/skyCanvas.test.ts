@@ -11,7 +11,7 @@ const rendererInstances = vi.hoisted(
 );
 
 vi.mock('../three/skyRenderer', () => {
-  class MockThreeSkyRenderer {
+  class MockSkyRenderer {
     render = vi.fn();
     triggerLightning = vi.fn();
     markResizeDirty = vi.fn();
@@ -21,7 +21,7 @@ vi.mock('../three/skyRenderer', () => {
       rendererInstances.push(this);
     }
   }
-  return { ThreeSkyRenderer: MockThreeSkyRenderer };
+  return { SkyRenderer: MockSkyRenderer };
 });
 
 import { SkyCanvasEngine } from '../skyCanvas';
