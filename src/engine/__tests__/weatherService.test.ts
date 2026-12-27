@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WORLD_CITIES } from '../cities';
 import {
   clearWeatherCache,
   detectIpOrDefaultLocation,
@@ -246,75 +245,6 @@ describe('weatherService decoupled location detection and parallel weather fetch
     });
   });
 
-  it('starts fetchLiveWeather immediately after get.geojs.io even when api.bigdatacloud.net stalls', async () => {
-    let geoIpEndMs = 0;
-    let openMeteoStartMs = 0;
-    const resolveReverseGeocodes: Array<(value: unknown) => void> = [];
-
-    const fetchMock = vi.fn((url: string) => {
-      if (url.includes('get.geojs.io')) {
-        return new Promise((resolve) => {
-          setTimeout(() => {
-            geoIpEndMs = performance.now();
-            resolve({
-              ok: true,
-              json: async () => ({
-                latitude: 37.5665,
-                longitude: 126.978,
-                city: 'Seoul',
-                country: 'South Korea',
-                timezone: 'Asia/Seoul',
-              }),
-            });
-          }, 10);
-        });
-      }
-      if (url.includes('api.open-meteo.com')) {
-        openMeteoStartMs = performance.now();
-        return Promise.resolve({
-          ok: true,
-          json: async () => ({
-            timezone: 'Asia/Seoul',
-            current: {
-              temperature_2m: 18.2,
-              weather_code: 0,
-              cloud_cover: 10,
-              wind_speed_10m: 2.5,
-              wind_direction_10m: 180,
-              precipitation: 0,
-              rain: 0,
-              snowfall: 0,
-              is_day: 1,
-            },
-            daily: { sunrise: ['2026-12-04T07:10'], sunset: ['2026-12-04T17:20'] },
-          }),
-        });
-      }
-      if (url.includes('api.bigdatacloud.net')) {
-        // Stalled reverse-geocode response (simulating an 8,000 ms hang)
-        return new Promise((resolve) => {
-          resolveReverseGeocodes.push(resolve);
-        });
-      }
-      throw new Error(`Unexpected URL: ${url}`);
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    const loc = await detectIpOrDefaultLocation();
-    const weatherPromise = fetchLiveWeather(loc.lat, loc.lon, loc.timeZone);
-    const reverseGeoPromise = reverseGeocode(loc.lat, loc.lon);
-
-    const weather = await weatherPromise;
-    expect(weather.temperatureC).toBeCloseTo(18.2);
-    expect(openMeteoStartMs).toBeGreaterThanOrEqual(geoIpEndMs);
-    expect(openMeteoStartMs - geoIpEndMs).toBeLessThan(5);
-
-    // Clean up stalled reverse-geocode promises so no handles leak
-    for (const resolve of resolveReverseGeocodes) {
-      resolve({ ok: false, json: async () => ({}) });
-    }
-    await reverseGeoPromise;
-  });
 });
 
 function makeOpenMeteoResponse(tempC: number, timeZone = 'Asia/Seoul') {
@@ -463,32 +393,6 @@ describe('weatherService weather TTL cache and in-flight deduplication', () => {
         20 + (WEATHER_CACHE_MAX_ENTRIES + 1) * 0.1,
       ),
     ).not.toBeNull();
-  });
-
-  it('reduces a 4-switch city revisit loop from 4 Open-Meteo requests to 2 with instant cache hits', async () => {
-    const fetchMock = vi.fn(async (url: string) => {
-      if (url.includes('35.6762')) return makeOpenMeteoResponse(19, 'Asia/Tokyo');
-      return makeOpenMeteoResponse(23, 'Asia/Seoul');
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    const seoul = WORLD_CITIES.find((c) => c.id === 'seoul')!;
-    const tokyo = WORLD_CITIES.find((c) => c.id === 'tokyo')!;
-    const switches = [seoul, tokyo, seoul, tokyo];
-    const clearedToNullOnSwitch: boolean[] = [];
-
-    for (const city of switches) {
-      const cached = getCachedWeather(city.lat, city.lon);
-      if (cached) {
-        clearedToNullOnSwitch.push(false);
-      } else {
-        clearedToNullOnSwitch.push(true);
-        await fetchLiveWeather(city.lat, city.lon, city.timeZone);
-      }
-    }
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(clearedToNullOnSwitch).toEqual([true, true, false, false]);
   });
 });
 

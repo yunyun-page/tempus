@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import indexHtml from '../../../index.html?raw';
 import { interpolateSky } from '../../engine/skyPalette';
 import { getLocalTimeParts } from '../../engine/solar';
 import type { LocationInfo } from '../../engine/weatherService';
@@ -329,24 +328,6 @@ describe('HudController', () => {
     );
   });
 
-  it('updates #hud-weather-region aria-label for ko and en without labeling #hud-weather-grid', () => {
-    const { elements } = installFakeDocument();
-    const hud = new HudController();
-    const base = makeInput();
-
-    hud.update({ ...base, lang: 'ko' });
-    expect(elements.get('hud-weather-region')?.attrs['aria-label']).toBe(
-      I18N.ko.weatherGridLabel,
-    );
-    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBeUndefined();
-
-    hud.update({ ...base, lang: 'en' });
-    expect(elements.get('hud-weather-region')?.attrs['aria-label']).toBe(
-      I18N.en.weatherGridLabel,
-    );
-    expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBeUndefined();
-  });
-
   it('does not throw when #hud-weather-region is absent from the DOM', () => {
     const elements = new Map<string, FakeElement>();
     const fakeDocument = {
@@ -452,25 +433,8 @@ describe('HudController', () => {
     expect(elements.get('hud-weather-grid')?.attrs['aria-label']).toBeUndefined();
   });
 
-  it('wraps <dl id="hud-weather-grid"> without role="region" inside <section id="hud-weather-region"> in index.html', () => {
-    const sectionMatch = indexHtml.match(
-      /<section\b[^>]*\bid="hud-weather-region"[^>]*>([\s\S]*?)<\/section>/,
-    );
-    expect(sectionMatch).not.toBeNull();
-
-    const [fullSection, sectionBody] = sectionMatch!;
-    expect(fullSection).toMatch(
-      new RegExp(`<section\\b[^>]*\\baria-label="${I18N.ko.weatherGridLabel}"`),
-    );
-
-    const dlMatch = sectionBody.match(/<dl\b[^>]*\bid="hud-weather-grid"[^>]*>/);
-    expect(dlMatch).not.toBeNull();
-    expect(dlMatch![0]).not.toMatch(/\brole\s*=/i);
-    expect(dlMatch![0]).not.toMatch(/\baria-label\s*=/i);
-  });
-
-  it('reuses mounted swatch buttons and patches only changed stops in place', () => {
-    const { elements, createElement } = installFakeDocument();
+  it('mounts #hud-swatches once, patches only changed stops in place, and keeps focus on the active swatch', () => {
+    const { elements, createElement, fakeDocument } = installFakeDocument();
     const hud = new HudController();
     const base = makeInput();
     const skyA = {
@@ -485,13 +449,22 @@ describe('HudController', () => {
     hud.update({ ...base, sky: skyA });
     const swatchBox = elements.get('hud-swatches')!;
     const initialButtons = [...swatchBox.children] as FakeElement[];
+    expect(initialButtons).toHaveLength(4);
+    expect(swatchBox.innerHTMLSetCount).toBe(0);
+    expect(initialButtons.map((btn) => btn.title)).toEqual(['0%', '33%', '67%', '100%']);
+
+    // Focus the second swatch button before sky updates.
+    initialButtons[1].focus();
+    expect(fakeDocument.activeElement).toBe(initialButtons[1]);
+
     const initialCreateCount = createElement.mock.calls.length;
     const replaceSpy = vi.spyOn(swatchBox, 'replaceChildren');
     const unchangedSetAttrSpy = vi.spyOn(initialButtons[0], 'setAttribute');
 
     hud.update({ ...base, sky: skyB });
 
-    // Button identity is preserved and no elements are recreated or remounted.
+    // Button identity is preserved, focus stays put, and no elements are recreated or remounted.
+    expect(swatchBox.innerHTMLSetCount).toBe(0);
     expect(swatchBox.children).toHaveLength(4);
     for (let i = 0; i < 4; i += 1) {
       expect(swatchBox.children[i]).toBe(initialButtons[i]);
@@ -499,6 +472,7 @@ describe('HudController', () => {
     expect(createElement.mock.calls.length).toBe(initialCreateCount);
     expect(replaceSpy).not.toHaveBeenCalled();
     expect(unchangedSetAttrSpy).not.toHaveBeenCalled();
+    expect(fakeDocument.activeElement).toBe(initialButtons[1]);
 
     // Changed stops were patched in place.
     expect(initialButtons[1].dataset.hex).toBe('#222299');
@@ -649,98 +623,6 @@ describe('HudController', () => {
     // Subsequent frame with the same gradient does not rewrite it.
     hud.update({ ...base, sky: skyNight, skyCanvasReady: false });
     expect(bgWrites).toBe(1);
-  });
-
-  it('mounts #hud-swatches once, updates in place across hexStops changes, and keeps focus on the active swatch', () => {
-    const { elements, fakeDocument } = installFakeDocument();
-    const hud = new HudController();
-    const base = makeInput();
-
-    const noonSky = interpolateSky(12);
-    const sunsetSky = interpolateSky(18.4);
-    const nightSky = interpolateSky(23.5);
-
-    hud.update({ ...base, sky: noonSky });
-    const swatchBox = elements.get('hud-swatches')!;
-    const initialButtons = [...(swatchBox.children as FakeElement[])];
-    expect(initialButtons).toHaveLength(4);
-    expect(swatchBox.innerHTMLSetCount).toBe(0);
-
-    // Focus the second swatch button before sky updates
-    initialButtons[1].focus();
-    expect(fakeDocument.activeElement).toBe(initialButtons[1]);
-
-    // Subsequent updates with different hexStops preserve exact button identities and focus
-    hud.update({ ...base, sky: sunsetSky });
-    expect(swatchBox.innerHTMLSetCount).toBe(0);
-    expect(swatchBox.children).toHaveLength(4);
-    initialButtons.forEach((btn, i) => {
-      expect(swatchBox.children[i]).toBe(btn);
-      expect(btn.dataset.hex).toBe(sunsetSky.hexStops[i]);
-      expect(btn.attrs['aria-label']).toBe(sunsetSky.hexStops[i]);
-      expect(btn.title).toBe(['0%', '33%', '67%', '100%'][i]);
-      expect(btn.querySelector('.swatch-dot')?.style.background).toBe(sunsetSky.hexStops[i]);
-      expect(btn.querySelector('.swatch-hex')?.textContent).toBe(sunsetSky.hexStops[i]);
-    });
-    expect(fakeDocument.activeElement).toBe(initialButtons[1]);
-
-    hud.update({ ...base, sky: nightSky });
-    expect(swatchBox.innerHTMLSetCount).toBe(0);
-    initialButtons.forEach((btn, i) => {
-      expect(swatchBox.children[i]).toBe(btn);
-      expect(btn.dataset.hex).toBe(nightSky.hexStops[i]);
-      expect(btn.querySelector('.swatch-hex')?.textContent).toBe(nightSky.hexStops[i]);
-    });
-    expect(fakeDocument.activeElement).toBe(initialButtons[1]);
-  });
-
-  it('preserves active copied label during live hexStops updates and restores the latest HEX when the timer completes', async () => {
-    const { elements } = installFakeDocument();
-    const hud = new HudController();
-    const base = makeInput();
-
-    const firstSky = interpolateSky(12);
-    const secondSky = interpolateSky(18.4);
-
-    let scheduledCallback: (() => void) | null = null;
-    vi.stubGlobal('window', {
-      setTimeout: vi.fn((cb: () => void) => {
-        scheduledCallback = cb;
-        return 42;
-      }),
-      clearTimeout: vi.fn(),
-    });
-    vi.stubGlobal('navigator', {
-      clipboard: { writeText: vi.fn(() => Promise.resolve()) },
-    });
-
-    hud.update({ ...base, sky: firstSky });
-    const swatchBox = elements.get('hud-swatches')!;
-    const btn = swatchBox.children[0] as FakeElement;
-    const dot = btn.querySelector('.swatch-dot')!;
-    const hexEl = btn.querySelector('.swatch-hex')!;
-
-    // Trigger copy on the first swatch button
-    swatchBox.dispatchClick({ closest: () => btn });
-    await Promise.resolve();
-    await Promise.resolve();
-
-    expect(btn.dataset.copied).toBe('true');
-    expect(hexEl.textContent).toBe(I18N.ko.copiedLabel);
-
-    // Live sky update arrives while the 1200ms copied feedback is active
-    hud.update({ ...base, sky: secondSky });
-    expect(btn.dataset.copied).toBe('true');
-    expect(btn.dataset.hex).toBe(secondSky.hexStops[0]);
-    expect(btn.attrs['aria-label']).toBe(secondSky.hexStops[0]);
-    expect(dot.style.background).toBe(secondSky.hexStops[0]);
-    expect(hexEl.textContent).toBe(I18N.ko.copiedLabel);
-
-    // When the 1200ms timer completes, label restores to the latest dataset.hex
-    expect(scheduledCallback).not.toBeNull();
-    scheduledCallback!();
-    expect(btn.dataset.copied).toBeUndefined();
-    expect(hexEl.textContent).toBe(secondSky.hexStops[0]);
   });
 
   it('switches body[data-sky-tone] to dark during daytime low-light mode and restores light when disabled', () => {

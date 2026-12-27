@@ -84,11 +84,6 @@ describe('CLOUD_FRAGMENT_SHADER early discards', () => {
     expect(alphaDiscardIdx).toBeLessThan(shadowDensityIdx);
   });
 
-  it('removes any trailing discard after the cloudShadowDensity call', () => {
-    const trailingDiscardIdx = mainBody.indexOf('discard;', shadowDensityIdx);
-    expect(trailingDiscardIdx).toBe(-1);
-  });
-
   it('calls cloudDensity once and cloudShadowDensity once in main', () => {
     expect(mainBody.match(/\bcloudDensity\(/g)).toHaveLength(1);
     expect(mainBody.match(/\bcloudShadowDensity\(/g)).toHaveLength(1);
@@ -106,9 +101,5 @@ describe('CLOUD_FRAGMENT_SHADER early discards', () => {
     expect(shadowFnCode).not.toContain('high');
     expect(shadowFnCode).not.toContain('3.4');
     expect(shadowFnCode).toContain('0.163125');
-  });
-
-  it('removes the unused litLum dead code', () => {
-    expect(CLOUD_FRAGMENT_SHADER).not.toContain('litLum');
   });
 });

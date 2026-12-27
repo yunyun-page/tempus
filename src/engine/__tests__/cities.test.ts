@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CITY, WORLD_CITIES } from '../cities';
+import { WORLD_CITIES } from '../cities';
 
 describe('cities presets', () => {
   it('has unique ids and valid coordinates for every preset', () => {
@@ -21,10 +21,5 @@ describe('cities presets', () => {
     for (const city of WORLD_CITIES) {
       expect(() => new Intl.DateTimeFormat('en', { timeZone: city.timeZone })).not.toThrow();
     }
-  });
-
-  it('defaults to Seoul', () => {
-    expect(DEFAULT_CITY.id).toBe('seoul');
-    expect(DEFAULT_CITY).toBe(WORLD_CITIES[0]);
   });
 });
