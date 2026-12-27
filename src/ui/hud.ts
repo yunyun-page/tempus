@@ -41,7 +41,7 @@ export interface HudUpdateInput {
   weatherCached?: boolean;
   /** Effective reduced-motion flag (uses static icon variants + stops strip autoplay). */
   reducedMotion?: boolean;
-  /** Up to 24 upcoming hourly points (already sliced around the current hour). */
+  /** Compact list of upcoming hourly points after the current hour. */
   upcomingHours?: HourlyForecastPoint[];
   /** Short-range precipitation summary computed from minutely_15. */
   nowcast?: PrecipNowcastSummary | null;
@@ -432,7 +432,7 @@ export class HudController {
     }
   }
 
-  /** 24h hourly forecast strip with click-to-preview; hidden in test mode/offline. */
+  /** Non-scrolling hourly forecast grid with click-to-preview; hidden in test mode/offline. */
   private renderForecastStrip(input: HudUpdateInput, pack: (typeof I18N)[Lang]): void {
     const region = this.el('hud-forecast-region');
     const strip = this.el('hud-forecast-strip');

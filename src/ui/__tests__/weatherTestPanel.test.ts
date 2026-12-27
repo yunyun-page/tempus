@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18N, type Lang } from '../i18n';
-import { WeatherTestPanel, type WeatherOverride } from '../weatherTestPanel';
+import { WeatherTestPanel, type WeatherBaseline, type WeatherOverride } from '../weatherTestPanel';
 
 function camelCase(attr: string): string {
   return attr.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
@@ -66,10 +66,6 @@ class FakeElement {
     if (this.disabled) return;
     this.focus();
     for (const fn of this.listeners.click ?? []) fn();
-  }
-  dispatchInput(nextValue: string): void {
-    this.value = nextValue;
-    for (const fn of this.listeners.input ?? []) fn();
   }
   focus(options?: FocusOptions): void {
     if (!this.disabled) {
@@ -152,13 +148,12 @@ function createHarness() {
   const onChangeOverride = vi.fn((next: WeatherOverride | null) => {
     lastOverride = next;
   });
-  const onTriggerLightning = vi.fn();
   const onOpenChange = vi.fn();
 
   const panel = new WeatherTestPanel(
     container as unknown as HTMLElement,
     toggleBtn as unknown as HTMLElement,
-    { onChangeOverride, onTriggerLightning, onOpenChange },
+    { onChangeOverride, onOpenChange },
   );
 
   return {
@@ -167,7 +162,6 @@ function createHarness() {
     toggleBtn,
     fakeDocument,
     onChangeOverride,
-    onTriggerLightning,
     onOpenChange,
     getLastOverride: () => lastOverride,
   };
@@ -315,9 +309,9 @@ describe('WeatherTestPanel', () => {
       expect(html.match(/<fieldset\b/g) ?? []).toHaveLength(7);
 
       const pack = I18N[lang];
-      expect(html).toContain(`<legend class="test-section-label" data-section-label="time">`);
-      expect(html).toContain(`<legend class="test-section-label" data-section-label="cloud">`);
-      expect(html).toContain(`<legend class="test-section-label" data-section-label="temp">`);
+      expect(html).toContain(`<legend class="sr-only" data-section-label="time">`);
+      expect(html).toContain(`<legend class="sr-only" data-section-label="cloud">`);
+      expect(html).toContain(`<legend class="sr-only" data-section-label="temp">`);
       expect(html).toContain(`<legend class="sr-only" data-section-label="condition">`);
       expect(html).toContain(`<legend class="sr-only" data-section-label="intensity">`);
       expect(html).toContain(`<legend class="sr-only" data-section-label="wind">`);
@@ -345,10 +339,19 @@ describe('WeatherTestPanel', () => {
       expect(container.querySelector('[data-section-label="special"]')!.textContent).toBe(
         pack.specialSectionLabel,
       );
+      expect(container.querySelector('[data-section-caption="time"]')!.textContent).toBe(
+        pack.timeSectionLabel,
+      );
+      expect(container.querySelector('[data-section-caption="cloud"]')!.textContent).toBe(
+        pack.cloudSectionLabel,
+      );
+      expect(container.querySelector('[data-section-caption="temp"]')!.textContent).toBe(
+        pack.tempSectionLabel,
+      );
     },
   );
 
-  it('updates legends, visible labels, and slider aria-labels in place across language switches without remounting', () => {
+  it('updates legends and visible chip labels in place across language switches without remounting', () => {
     const { panel, container } = createHarness();
     panel.update('ko', null);
     panel.toggle(true);
@@ -359,10 +362,8 @@ describe('WeatherTestPanel', () => {
     const specialLegend = container.querySelector('[data-section-label="special"]')!;
     const rainBtn = container.querySelector('[data-test-cond="rain"]')!;
     const titleEl = container.querySelector('.test-panel-title')!;
-    const timeSlider = container.querySelector('#weather-test-time-slider')!;
-    const cloudSlider = container.querySelector('#weather-test-cloud-slider')!;
-    const tempSlider = container.querySelector('#weather-test-temp-slider')!;
-    const strikeBtn = container.querySelector('#weather-test-strike-btn')!;
+    const dawnBtn = container.querySelector('[data-time-hour]')!;
+    const windName = container.querySelector('.test-wind-name')!;
 
     const expectLegends = (lang: Lang) => {
       expect(conditionLegend.textContent).toBe(I18N[lang].conditionSectionLabel);
@@ -373,10 +374,8 @@ describe('WeatherTestPanel', () => {
     const expectVisibleLabels = (lang: Lang) => {
       expect(titleEl.textContent).toBe(I18N[lang].testPanelTitle);
       expect(rainBtn.textContent).toBe(I18N[lang].conditions.rain);
-      expect(timeSlider.getAttribute('aria-label')).toBe(I18N[lang].timeSectionLabel);
-      expect(cloudSlider.getAttribute('aria-label')).toBe(I18N[lang].cloudSectionLabel);
-      expect(tempSlider.getAttribute('aria-label')).toBe(I18N[lang].tempSectionLabel);
-      expect(strikeBtn.textContent).toBe(I18N[lang].testStrikeBtn);
+      expect(dawnBtn.textContent).toBe(I18N[lang].timePresetDawn);
+      expect(windName.textContent).toBe(I18N[lang].windPresetCalm);
     };
 
     expectLegends('ko');
@@ -412,33 +411,110 @@ describe('WeatherTestPanel', () => {
     expectVisibleLabels('en');
   });
 
-  it('updates slider readouts, aria-valuetext, and override without remounting', () => {
+  it('renders preset buttons instead of range sliders and omits the redundant lightning button', () => {
+    const { panel, container } = createHarness();
+    panel.toggle(true);
+
+    expect(container.querySelector('input')).toBeNull();
+    expect(container.querySelector('.test-slider')).toBeNull();
+    expect(container.querySelector('.test-slider-value')).toBeNull();
+    expect(container.innerHTML).not.toContain('type="range"');
+    expect(container.innerHTML).not.toContain('<input');
+    expect(container.querySelector('#weather-test-strike-btn')).toBeNull();
+    expect(container.innerHTML).not.toContain('번개 발생');
+
+    expect(container.querySelectorAll('[data-time-hour]')).toHaveLength(5);
+    expect(container.querySelectorAll('[data-cloud-preset]')).toHaveLength(5);
+    expect(container.querySelectorAll('[data-temp-preset]')).toHaveLength(4);
+  });
+
+  it('emits preset overrides and updates inline value readouts on click without remounting', () => {
     const { panel, container, getLastOverride } = createHarness();
     panel.toggle(true);
 
-    const timeSlider = container.querySelector('#weather-test-time-slider')!;
     const timeLabel = container.querySelector('#weather-test-time-label')!;
-    const cloudSlider = container.querySelector('#weather-test-cloud-slider')!;
     const cloudLabel = container.querySelector('#weather-test-cloud-label')!;
-    const tempSlider = container.querySelector('#weather-test-temp-slider')!;
     const tempLabel = container.querySelector('#weather-test-temp-label')!;
 
-    timeSlider.dispatchInput('360');
-    expect(timeLabel.textContent).toBe('06:00');
-    expect(timeSlider.getAttribute('aria-valuetext')).toBe('06:00');
-    expect(getLastOverride()?.timeHour).toBe(6);
+    const noonBtn = container.querySelector('[data-time-hour="12.07"]')!;
+    noonBtn.click();
+    expect(getLastOverride()?.timeHour).toBe(12.07);
+    expect(timeLabel.textContent).toBe('12:04');
+    expect(noonBtn.dataset.active).toBe('true');
+    expect(noonBtn.getAttribute('aria-pressed')).toBe('true');
 
-    cloudSlider.dispatchInput('85');
-    expect(cloudLabel.textContent).toBe('85%');
-    expect(cloudSlider.getAttribute('aria-valuetext')).toBe('85%');
-    expect(getLastOverride()?.cloudCover).toBe(85);
+    const cloudBtn = container.querySelector('[data-cloud-preset="75"]')!;
+    cloudBtn.click();
+    expect(getLastOverride()?.cloudCover).toBe(75);
+    expect(cloudLabel.textContent).toBe('75%');
+    expect(cloudBtn.dataset.active).toBe('true');
+    expect(container.querySelector('[data-cloud-preset="0"]')!.dataset.active).toBe('false');
 
-    tempSlider.dispatchInput('-5');
-    expect(tempLabel.textContent).toBe('-5°C');
-    expect(tempSlider.getAttribute('aria-valuetext')).toBe('-5°C');
-    expect(getLastOverride()?.temperatureC).toBe(-5);
+    const tempBtn = container.querySelector('[data-temp-preset="-15"]')!;
+    tempBtn.click();
+    expect(getLastOverride()?.temperatureC).toBe(-15);
+    expect(tempLabel.textContent).toBe('-15°C');
+    expect(tempBtn.dataset.active).toBe('true');
 
     expect(container.innerHTMLSetCount).toBe(1);
+  });
+
+  it('mirrors live baseline values in LIVE mode and preserves them when tweaking one preset', () => {
+    const { panel, container, onChangeOverride, getLastOverride } = createHarness();
+    const baseline: WeatherBaseline = {
+      condition: 'cloudy',
+      intensity: 'light',
+      cloudCover: 54,
+      windSpeedMs: 3,
+      temperatureC: -2,
+      hourFloat: 20.75,
+    };
+    panel.update('ko', null, baseline);
+    panel.toggle(true);
+
+    expect(container.querySelector('#weather-test-state')!.textContent).toBe('LIVE');
+    expect(container.querySelector('#weather-test-time-label')!.textContent).toBe('20:45');
+    expect(container.querySelector('#weather-test-cloud-label')!.textContent).toBe('54%');
+    expect(container.querySelector('#weather-test-temp-label')!.textContent).toBe('-2°C');
+    expect(container.querySelector('[data-test-cond="cloudy"]')!.dataset.active).toBe('true');
+    expect(container.querySelector('[data-test-intensity="light"]')!.dataset.active).toBe('true');
+    expect(container.querySelector('[data-wind-speed="3"]')!.dataset.active).toBe('true');
+    expect(onChangeOverride).not.toHaveBeenCalled();
+
+    container.querySelector('[data-cloud-preset="50"]')!.click();
+    expect(getLastOverride()).toMatchObject({
+      condition: 'cloudy',
+      intensity: 'light',
+      cloudCover: 50,
+      windSpeedMs: 3,
+    });
+    expect(container.querySelector('#weather-test-state')!.textContent).toBe('SIM');
+    expect(container.querySelector('#weather-test-cloud-label')!.textContent).toBe('50%');
+    expect(container.querySelector('[data-cloud-preset="50"]')!.dataset.active).toBe('true');
+    expect(container.querySelector('#weather-test-time-label')!.textContent).toBe('20:45');
+
+    container.querySelector('#weather-test-live-btn')!.click();
+    expect(onChangeOverride).toHaveBeenLastCalledWith(null);
+    expect(container.querySelector('#weather-test-state')!.textContent).toBe('LIVE');
+    expect(container.querySelector('#weather-test-cloud-label')!.textContent).toBe('54%');
+    expect(container.querySelector('[data-cloud-preset="50"]')!.dataset.active).toBe('false');
+  });
+
+  it('renders two-line wind preset buttons with localized names and m/s metadata', () => {
+    const { panel, container } = createHarness();
+    panel.update('ko', null);
+    panel.toggle(true);
+
+    expect(container.querySelectorAll('.test-wind-meta')).toHaveLength(4);
+    for (const speed of ['0.5', '3', '9', '16']) {
+      expect(container.innerHTML).toContain(
+        `<span class="test-wind-meta">${speed} m/s</span>`,
+      );
+    }
+    expect(container.querySelector('.test-wind-name')!.textContent).toBe(I18N.ko.windPresetCalm);
+
+    panel.update('en', null);
+    expect(container.querySelector('.test-wind-name')!.textContent).toBe(I18N.en.windPresetCalm);
   });
 
   it('restores focus to #weather-test-toggle with preventScroll when closing while focus is inside the panel', () => {
