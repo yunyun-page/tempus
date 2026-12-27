@@ -19,6 +19,7 @@ import { getMoonPhase } from '../solar';
 import { createSkyMaterial } from './skyShader';
 import { createCloudMaterial } from './cloudShader';
 import { clamp01 } from './shaderCommon';
+import { isCoarsePointer } from '../../utils/device';
 import { createCloudNoiseLut } from './cloudNoiseLut';
 import { WeatherSystem } from './weatherSystem';
 import { WindSystem } from './windSystem';
@@ -190,9 +191,7 @@ export class ThreeSkyRenderer {
   private camX = 0;
   private camY = 0;
   private mouseSmooth = new Vector2(0, 0);
-  private coarsePointer =
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(pointer: coarse)').matches;
+  private coarsePointer = isCoarsePointer();
   private prevPointer = { x: 0, y: 0, has: false };
   private mouseVelVec = new Vector2(0, 0);
   private mouseUvSmooth = new Vector2(0.5, 0.5);
