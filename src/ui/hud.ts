@@ -60,6 +60,14 @@ interface SwatchNode {
   hex: string;
 }
 
+interface ForecastChipNode {
+  button: HTMLButtonElement;
+  hourLabel: HTMLSpanElement;
+  icon: HTMLImageElement;
+  temp: HTMLSpanElement;
+  pop: HTMLSpanElement;
+}
+
 const STOP_LABELS = ['0%', '33%', '67%', '100%'] as const;
 
 export class HudController {
@@ -80,6 +88,9 @@ export class HudController {
   private lastDetailKey = '';
   private lastForecastKey = '';
   private lastForecastSelection: number | null | undefined = undefined;
+  private forecastNowBtn: HTMLButtonElement | null = null;
+  private forecastNowLabel: HTMLSpanElement | null = null;
+  private forecastChipNodes: ForecastChipNode[] = [];
   private lastNowcastText = '';
   private readonly hooks: HudHooks;
   private forecastStripClickHandler: ((e: Event) => void) | null = null;
@@ -430,7 +441,10 @@ export class HudController {
     if (hours.length === 0) {
       if (this.lastForecastKey !== 'hidden') {
         this.lastForecastKey = 'hidden';
-        strip.innerHTML = '';
+        this.forecastNowBtn = null;
+        this.forecastNowLabel = null;
+        this.forecastChipNodes = [];
+        strip.replaceChildren();
         region.classList.toggle('hidden', true);
       }
       return;
@@ -447,55 +461,122 @@ export class HudController {
       `${input.lang}|${iconBase}|` +
       hours.map((h) => `${h.hour}:${Math.round(h.temperatureC)}:${h.precipitationProbability}:${h.weatherCode}:${h.isDay}`).join(',');
 
-    const updateHint = () => {
-      const hint = this.el('hud-forecast-hint');
-      if (!hint) return;
-      let hintText = '';
-      if (selected !== null) {
-        const pt = hours.find((h) => h.hour === selected);
-        hintText = `${String(selected).padStart(2, '0')}:00${pt ? ` · ${Math.round(pt.temperatureC)}°C ${pack.conditions[mapConditionForHour(pt.weatherCode)]}` : ''}`;
-      }
-      if (hint.textContent !== hintText) hint.textContent = hintText;
-    };
+    if (baseKey !== this.lastForecastKey || !this.forecastNowBtn) {
+      this.lastForecastKey = baseKey;
+      this.syncForecastChips(strip, hours, input, pack);
+      this.lastForecastSelection = selected;
+      this.syncForecastSelection(selected);
+      this.updateForecastHint(hours, pack, selected);
+    } else if (this.lastForecastSelection !== selected) {
+      this.lastForecastSelection = selected;
+      this.syncForecastSelection(selected);
+      this.updateForecastHint(hours, pack, selected);
+    }
+  }
 
-    if (baseKey === this.lastForecastKey && strip.children.length > 0) {
-      // Same hour data: patch only selection state instead of rebuilding DOM.
-      if (this.lastForecastSelection !== selected) {
-        this.lastForecastSelection = selected;
-        for (const btn of Array.from(
-          strip.querySelectorAll<HTMLButtonElement>('[data-forecast-hour]'),
-        )) {
-          const raw = btn.dataset.forecastHour;
-          const isSelected = raw === 'now' ? selected === null : Number(raw) === selected;
-          btn.dataset.selected = String(isSelected);
-          btn.setAttribute('aria-pressed', String(isSelected));
-        }
-        updateHint();
-      }
-      return;
+  /** Creates/updates forecast chip nodes in place so hourly refreshes never rebuild the strip. */
+  private syncForecastChips(
+    strip: HTMLElement,
+    hours: readonly HourlyForecastPoint[],
+    input: HudUpdateInput,
+    pack: (typeof I18N)[Lang],
+  ): void {
+    if (!this.forecastNowBtn) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'forecast-chip forecast-chip-now';
+      btn.dataset.forecastHour = 'now';
+      const label = document.createElement('span');
+      label.className = 'forecast-chip-hour';
+      btn.appendChild(label);
+      strip.appendChild(btn);
+      this.forecastNowBtn = btn;
+      this.forecastNowLabel = label;
+    }
+    if (this.forecastNowLabel) this.forecastNowLabel.textContent = pack.forecastNowLabel;
+
+    while (this.forecastChipNodes.length > hours.length) {
+      const removed = this.forecastChipNodes.pop();
+      removed?.button.remove();
     }
 
-    const key = `${baseKey}|${selected ?? 'now'}`;
-    if (key === this.lastForecastKey) return;
-    this.lastForecastKey = baseKey;
-    this.lastForecastSelection = selected;
+    for (let i = 0; i < hours.length; i += 1) {
+      let node = this.forecastChipNodes[i];
+      if (!node) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'forecast-chip';
+        const hourLabel = document.createElement('span');
+        hourLabel.className = 'forecast-chip-hour';
+        const icon = document.createElement('img');
+        icon.className = 'forecast-chip-icon';
+        icon.setAttribute('alt', '');
+        icon.setAttribute('width', '24');
+        icon.setAttribute('height', '24');
+        icon.setAttribute('loading', 'lazy');
+        icon.setAttribute('decoding', 'async');
+        const temp = document.createElement('span');
+        temp.className = 'forecast-chip-temp';
+        const pop = document.createElement('span');
+        pop.className = 'forecast-chip-pop';
+        pop.hidden = true;
+        button.appendChild(hourLabel);
+        button.appendChild(icon);
+        button.appendChild(temp);
+        button.appendChild(pop);
+        strip.appendChild(button);
+        node = { button, hourLabel, icon, temp, pop };
+        this.forecastChipNodes[i] = node;
+      }
 
-    const nowBtn = `<button type="button" class="forecast-chip forecast-chip-now" data-forecast-hour="now" aria-pressed="${selected === null}" data-selected="${selected === null}"><span class="forecast-chip-hour">${pack.forecastNowLabel}</span></button>`;
-    const chips = hours
-      .map((h) => {
-        const mapped = mapConditionForHour(h.weatherCode);
-        const src = input.reducedMotion
-          ? weatherIconStaticSrc(mapped, h.isDay)
-          : weatherIconSrc(mapped, h.isDay);
-        const isSelected = selected === h.hour;
-        const hourLabel = `${String(h.hour).padStart(2, '0')}:00`;
-        const pop = h.precipitationProbability >= 10 ? `<span class="forecast-chip-pop">${Math.round(h.precipitationProbability)}%</span>` : '';
-        const aria = `${hourLabel} ${pack.conditions[mapped]} ${Math.round(h.temperatureC)}°C${h.precipitationProbability >= 10 ? ` ${Math.round(h.precipitationProbability)}%` : ''}`;
-        return `<button type="button" class="forecast-chip" data-forecast-hour="${h.hour}" data-selected="${isSelected}" aria-pressed="${isSelected}" aria-label="${aria}"><span class="forecast-chip-hour">${hourLabel}</span><img class="forecast-chip-icon" src="${src}" alt="" width="24" height="24" loading="lazy" decoding="async" /><span class="forecast-chip-temp">${Math.round(h.temperatureC)}°</span>${pop}</button>`;
-      })
-      .join('');
-    strip.innerHTML = nowBtn + chips;
-    updateHint();
+      const h = hours[i];
+      const mapped = mapConditionForHour(h.weatherCode);
+      const src = input.reducedMotion
+        ? weatherIconStaticSrc(mapped, h.isDay)
+        : weatherIconSrc(mapped, h.isDay);
+      const hourLabel = `${String(h.hour).padStart(2, '0')}:00`;
+      const tempRounded = Math.round(h.temperatureC);
+      const popPct = Math.round(h.precipitationProbability);
+      const showPop = h.precipitationProbability >= 10;
+      const aria = `${hourLabel} ${pack.conditions[mapped]} ${tempRounded}°C${showPop ? ` ${popPct}%` : ''}`;
+
+      node.hourLabel.textContent = hourLabel;
+      if (node.icon.getAttribute('src') !== src) node.icon.setAttribute('src', src);
+      node.temp.textContent = `${tempRounded}°`;
+      node.pop.textContent = showPop ? `${popPct}%` : '';
+      node.pop.hidden = !showPop;
+      node.button.dataset.forecastHour = String(h.hour);
+      node.button.setAttribute('aria-label', aria);
+    }
+  }
+
+  private syncForecastSelection(selected: number | null): void {
+    if (this.forecastNowBtn) {
+      const isSelected = selected === null;
+      this.forecastNowBtn.dataset.selected = String(isSelected);
+      this.forecastNowBtn.setAttribute('aria-pressed', String(isSelected));
+    }
+    for (const node of this.forecastChipNodes) {
+      const raw = node.button.dataset.forecastHour;
+      const isSelected = raw !== undefined && Number(raw) === selected;
+      node.button.dataset.selected = String(isSelected);
+      node.button.setAttribute('aria-pressed', String(isSelected));
+    }
+  }
+
+  private updateForecastHint(
+    hours: readonly HourlyForecastPoint[],
+    pack: (typeof I18N)[Lang],
+    selected: number | null,
+  ): void {
+    const hint = this.el('hud-forecast-hint');
+    if (!hint) return;
+    let hintText = '';
+    if (selected !== null) {
+      const pt = hours.find((h) => h.hour === selected);
+      hintText = `${String(selected).padStart(2, '0')}:00${pt ? ` · ${Math.round(pt.temperatureC)}°C ${pack.conditions[mapConditionForHour(pt.weatherCode)]}` : ''}`;
+    }
+    if (hint.textContent !== hintText) hint.textContent = hintText;
   }
 
   private renderWeatherGrid(
