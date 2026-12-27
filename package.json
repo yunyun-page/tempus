@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "build:vite": "vite build",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "node scripts/run-vitest.mjs",

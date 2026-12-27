@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - 'docs/**'
+      - '*.md'
   workflow_dispatch:
 
 concurrency:
@@ -40,7 +43,7 @@ jobs:
         run: npm test
 
       - name: Build production bundle
-        run: npm run build
+        run: npm run build:vite
 
       - name: Deploy to Cloudflare Workers
         env:
