@@ -150,6 +150,7 @@ interface PanelDomRefs {
   specialButtons: HTMLButtonElement[];
   glassToggleBtn: HTMLButtonElement;
   strikeBtn: HTMLButtonElement;
+  sectionCaptions: HTMLElement[];
 }
 
 export class WeatherTestPanel {
@@ -305,8 +306,11 @@ export class WeatherTestPanel {
     ).join('');
 
     this.container.innerHTML = `
-      <div class="flex items-center justify-between gap-2">
-        <h2 class="test-panel-title"></h2>
+      <div class="test-panel-head">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="test-panel-mark" aria-hidden="true"></span>
+          <h2 class="test-panel-title"></h2>
+        </div>
         <button
           type="button"
           id="weather-test-live-btn"
@@ -317,87 +321,85 @@ export class WeatherTestPanel {
         ></button>
       </div>
 
-      <fieldset class="mt-3">
+      <fieldset class="test-section-block test-time-row">
         <legend class="test-section-label" data-section-label="time"></legend>
-        <div class="grid grid-cols-5 gap-1.5">
+        <span id="weather-test-time-label" class="test-slider-value">${timeValueText}</span>
+        <div class="test-segmented test-five-col">
           ${timeButtons}
         </div>
-        <div class="mt-2 flex items-center gap-2">
-          <input
-            id="weather-test-time-slider"
-            type="range"
-            min="0"
-            max="1439"
-            step="15"
-            value="${timeSliderValue}"
-            aria-valuetext="${timeValueText}"
-            class="test-slider flex-1"
-          />
-          <span id="weather-test-time-label" class="test-slider-value">${timeValueText}</span>
-        </div>
+        <input
+          id="weather-test-time-slider"
+          type="range"
+          min="0"
+          max="1439"
+          step="15"
+          value="${timeSliderValue}"
+          aria-valuetext="${timeValueText}"
+          class="test-slider"
+        />
       </fieldset>
 
-      <fieldset class="mt-3 pt-3 test-section">
+      <fieldset class="test-section-block test-inline-row">
         <legend class="test-section-label" data-section-label="cloud"></legend>
-        <div class="flex items-center gap-2">
-          <input
-            id="weather-test-cloud-slider"
-            type="range"
-            min="0"
-            max="100"
-            step="1"
-            value="${cloudSliderValue}"
-            aria-valuetext="${cloudValueText}"
-            class="test-slider flex-1"
-          />
-          <span id="weather-test-cloud-label" class="test-slider-value">${cloudValueText}</span>
-        </div>
+        <span id="weather-test-cloud-label" class="test-slider-value">${cloudValueText}</span>
+        <input
+          id="weather-test-cloud-slider"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          value="${cloudSliderValue}"
+          aria-valuetext="${cloudValueText}"
+          class="test-slider"
+        />
       </fieldset>
 
-      <fieldset class="mt-3 pt-3 test-section">
+      <fieldset class="test-section-block test-temp-row">
         <legend class="test-section-label" data-section-label="temp"></legend>
-        <div class="grid grid-cols-4 gap-1.5">
+        <span id="weather-test-temp-label" class="test-slider-value">${tempValueText}</span>
+        <div class="test-segmented test-four-col">
           ${tempButtons}
         </div>
-        <div class="mt-2 flex items-center gap-2">
-          <input
-            id="weather-test-temp-slider"
-            type="range"
-            min="-15"
-            max="40"
-            step="1"
-            value="${tempSliderValue}"
-            aria-valuetext="${tempValueText}"
-            class="test-slider flex-1"
-          />
-          <span id="weather-test-temp-label" class="test-slider-value">${tempValueText}</span>
-        </div>
+        <input
+          id="weather-test-temp-slider"
+          type="range"
+          min="-15"
+          max="40"
+          step="1"
+          value="${tempSliderValue}"
+          aria-valuetext="${tempValueText}"
+          class="test-slider"
+        />
       </fieldset>
 
-      <fieldset class="mt-3">
+      <fieldset class="test-section-block">
         <legend class="sr-only" data-section-label="condition"></legend>
-        <div class="grid grid-cols-3 gap-1.5">
+        <p class="test-section-caption" data-section-caption="condition" aria-hidden="true"></p>
+        <div class="test-segmented test-three-col">
           ${conditionButtons}
         </div>
       </fieldset>
 
-      <fieldset class="test-intensity-row mt-3 pt-3" data-disabled="false">
+      <fieldset class="test-section-block test-intensity-row" data-disabled="false">
         <legend class="sr-only" data-section-label="intensity"></legend>
-        <div class="flex items-center gap-1.5">
+        <p class="test-section-caption" data-section-caption="intensity" aria-hidden="true"></p>
+        <div class="test-segmented test-three-col">
           ${intensityButtons}
         </div>
       </fieldset>
 
-      <fieldset class="test-intensity-row mt-3 pt-3">
+      <fieldset class="test-section-block test-intensity-row">
         <legend class="sr-only" data-section-label="wind"></legend>
-        <div class="grid grid-cols-4 gap-1.5">
+        <p class="test-section-caption" data-section-caption="wind" aria-hidden="true"></p>
+        <div class="test-segmented test-four-col">
           ${windButtons}
         </div>
       </fieldset>
 
-      <fieldset class="test-intensity-row mt-3 pt-3">
+      <fieldset class="test-section-block test-intensity-row">
         <legend class="sr-only" data-section-label="special"></legend>
-        <div class="grid grid-cols-3 gap-1.5">
+        <p class="test-section-caption" data-section-caption="special" aria-hidden="true"></p>
+        <div class="test-segmented test-three-col">
           ${specialButtons}
           <button
             type="button"
@@ -409,7 +411,7 @@ export class WeatherTestPanel {
         </div>
       </fieldset>
 
-      <div class="mt-2">
+      <div class="test-panel-foot">
         <button
           type="button"
           id="weather-test-strike-btn"
@@ -442,6 +444,9 @@ export class WeatherTestPanel {
     const specialButtonsEls = Array.from(this.container.querySelectorAll<HTMLButtonElement>('[data-special]'));
     const glassToggleBtn = this.container.querySelector<HTMLButtonElement>('#weather-test-glass-toggle')!;
     const strikeBtn = this.container.querySelector<HTMLButtonElement>('#weather-test-strike-btn')!;
+    const sectionCaptions = Array.from(
+      this.container.querySelectorAll<HTMLElement>('[data-section-caption]'),
+    );
 
     this.refs = {
       titleEl,
@@ -468,6 +473,7 @@ export class WeatherTestPanel {
       specialButtons: specialButtonsEls,
       glassToggleBtn,
       strikeBtn,
+      sectionCaptions,
     };
     this.mounted = true;
 
@@ -617,11 +623,27 @@ export class WeatherTestPanel {
     refs.intensitySectionLabel.textContent = pack.intensitySectionLabel;
     refs.windSectionLabel.textContent = pack.windSectionLabel;
     refs.specialSectionLabel.textContent = pack.specialSectionLabel;
+    refs.sectionCaptions.forEach((caption) => {
+      switch (caption.dataset.sectionCaption) {
+        case 'condition':
+          caption.textContent = pack.conditionSectionLabel;
+          break;
+        case 'intensity':
+          caption.textContent = pack.intensitySectionLabel;
+          break;
+        case 'wind':
+          caption.textContent = pack.windSectionLabel;
+          break;
+        case 'special':
+          caption.textContent = pack.specialSectionLabel;
+          break;
+      }
+    });
     refs.timeSlider.setAttribute('aria-label', pack.timeSectionLabel);
     refs.cloudSlider.setAttribute('aria-label', pack.cloudSectionLabel);
     refs.tempSlider.setAttribute('aria-label', pack.tempSectionLabel);
     refs.glassToggleBtn.textContent = pack.glassToggleLabel;
-    refs.strikeBtn.textContent = `⚡ ${pack.testStrikeBtn}`;
+    refs.strikeBtn.textContent = pack.testStrikeBtn;
 
     // Live button state
     if (isLive && activeEl === refs.liveBtn) {

@@ -39,6 +39,11 @@ body[data-sky-tone='dark'] {
   --control-focus-ring: #7dd3fc;
   --control-badge-bg: rgba(248, 250, 252, 0.92);
   --control-badge-ink: #0f172a;
+  --panel-veil: rgba(8, 13, 30, 0.24);
+  --panel-hairline: rgba(241, 245, 249, 0.1);
+  --panel-hairline-soft: rgba(241, 245, 249, 0.07);
+  --panel-ink: #f1f5f9;
+  --panel-ink-muted: rgba(226, 236, 248, 0.74);
   color: var(--ink-primary);
 }
 
@@ -55,6 +60,11 @@ body[data-sky-tone='light'] {
   --control-focus-ring: #0369a1;
   --control-badge-bg: rgba(15, 23, 42, 0.88);
   --control-badge-ink: #f8fafc;
+  --panel-veil: rgba(8, 13, 30, 0.46);
+  --panel-hairline: rgba(241, 245, 249, 0.14);
+  --panel-hairline-soft: rgba(241, 245, 249, 0.08);
+  --panel-ink: #f1f5f9;
+  --panel-ink-muted: rgba(226, 236, 248, 0.8);
   color: var(--ink-primary);
 }
 
@@ -88,10 +98,12 @@ body[data-sky-tone='light'] .hero-readable {
    Colors follow the spec on dark skies with dark-ink mirrors on light skies
    so the readout stays legible in both tones. */
 .hud-meta-line {
-  font-size: 13.5px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  color: rgba(248, 250, 252, 0.88);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(248, 250, 252, 0.82);
 }
 
 body[data-sky-tone='light'] .hud-meta-line {
@@ -100,12 +112,12 @@ body[data-sky-tone='light'] .hud-meta-line {
 
 .hud-divider {
   height: 1px;
-  margin: 18px 0;
-  background: rgba(255, 255, 255, 0.12);
+  margin: 20px 0;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.03));
 }
 
 body[data-sky-tone='light'] .hud-divider {
-  background: rgba(15, 23, 42, 0.14);
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.22), rgba(15, 23, 42, 0.03));
 }
 
 .weather-mini-grid {
@@ -239,52 +251,56 @@ body[data-sky-tone='light'] .hud-forecast-title {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   flex: 0 0 auto;
-  min-width: 52px;
-  padding: 7px 6px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
+  min-width: 58px;
+  padding: 9px 8px 8px;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 0;
+  background: transparent;
   color: #f8fafc;
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1.2;
   cursor: pointer;
   scroll-snap-align: start;
   transition:
-    background-color 0.16s ease,
     border-color 0.16s ease,
-    color 0.16s ease;
+    color 0.16s ease,
+    background-color 0.16s ease;
 }
 
 body[data-sky-tone='light'] .forecast-chip {
-  background: rgba(15, 23, 42, 0.06);
+  border-bottom-color: rgba(15, 23, 42, 0.14);
   color: rgba(15, 23, 42, 0.92);
 }
 
 .forecast-chip:hover,
 .forecast-chip:focus-visible {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  border-bottom-color: rgba(255, 255, 255, 0.3);
 }
 
 body[data-sky-tone='light'] .forecast-chip:hover,
 body[data-sky-tone='light'] .forecast-chip:focus-visible {
-  background: rgba(15, 23, 42, 0.12);
+  background: rgba(15, 23, 42, 0.06);
+  border-bottom-color: rgba(15, 23, 42, 0.32);
 }
 
 .forecast-chip:focus-visible {
-  outline: 2px solid var(--control-focus-ring);
+  outline: 1px solid var(--control-focus-ring);
   outline-offset: 2px;
 }
 
 .forecast-chip[data-selected='true'] {
-  border-color: var(--accent-glow);
-  background: rgba(125, 211, 252, 0.16);
+  border-bottom-color: var(--accent-glow);
+  color: #ffffff;
 }
 
 body[data-sky-tone='light'] .forecast-chip[data-selected='true'] {
-  background: rgba(2, 132, 199, 0.12);
+  border-bottom-color: var(--accent-glow);
+  color: rgba(15, 23, 42, 0.96);
 }
 
 .forecast-chip-now {
@@ -460,13 +476,21 @@ body[data-sky-tone='light'] .hub-glow {
   }
 }
 
-/* Bezel-less text badge: amber label only, no pill chrome */
-.test-badge {
-  color: #fde68a;
+/* Chronometer display: oversized, hairline-weight tabular numerals */
+.hud-clock-display {
+  font-size: clamp(3.8rem, 11vw, 7.4rem);
 }
 
-body[data-sky-tone='light'] .test-badge {
-  color: #92400e;
+/* Bezel-less simulation badge: a quiet sky-blue square mark and mono caption */
+.test-badge {
+  color: var(--accent-glow);
+}
+
+.test-badge-mark {
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  background: currentColor;
 }
 
 /* WebGL sky canvas crossfades in over the CSS gradient once ready */
@@ -567,7 +591,7 @@ body[data-sky-tone='light'] .test-badge {
 }
 
 .pulse-bars[data-tone='test'] .pulse-bar {
-  background: #fbbf24;
+  background: var(--accent-glow);
   animation-play-state: paused;
 }
 
@@ -786,6 +810,7 @@ html[data-reduced-motion='true'] #motion-toggle-btn[data-mode='auto'] {
 
 #weather-test-toggle[data-active='true'] .weather-test-dot {
   display: inline-block;
+  border-radius: 0;
 }
 
 /* Fullscreen active gets the same soft fill as other on-states */
@@ -1034,37 +1059,53 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 .swatch-dot {
-  width: 12px;
-  height: 12px;
-  border-radius: 999px;
+  width: 9px;
+  height: 9px;
+  border-radius: 0;
   border: none;
   flex-shrink: 0;
 }
 
-/* Weather Test Panel: lightweight glassmorphism sheet (always dark so it
-   stays legible over any sky). Sits on the footer's top edge, which leaves
-   exactly a 12px gap to the trigger (the footer inset its trigger by py-3). */
+/* Atmospheric Simulation Instrument Sheet: an editorial, hairline-ruled
+   observatory panel — no rounded glass card, no drop shadow, no colored
+   badges. A faint sky veil keeps the living atmosphere visible behind it
+   while preserving legibility over both night and daylight skies. */
 .weather-test-panel {
   bottom: 100%;
-  padding: 12px 14px;
-  max-height: min(94vh, calc(100vh - 140px));
+  padding: 22px 24px 18px;
+  max-height: min(92vh, calc(100vh - 130px));
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* Show a thin scrollbar when the viewport is short enough to scroll. */
   scrollbar-width: thin;
-  scrollbar-color: rgba(248, 250, 252, 0.24) transparent;
-  background: rgba(15, 20, 32, 0.8);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  scrollbar-color: rgba(241, 245, 249, 0.22) transparent;
+  background: var(--panel-veil);
+  backdrop-filter: blur(26px) saturate(120%);
+  -webkit-backdrop-filter: blur(26px) saturate(120%);
+  border: 1px solid var(--panel-hairline);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.weather-test-panel::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  right: -1px;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(125, 211, 252, 0.85) 0%,
+    rgba(125, 211, 252, 0.22) 42%,
+    transparent 100%
+  );
+  pointer-events: none;
 }
 
 :where(.weather-test-panel fieldset) {
   border: 0;
   margin: 0;
-  padding: 0;
+  padding: 16px 0;
   min-inline-size: 0;
 }
 
@@ -1072,159 +1113,289 @@ body[data-sky-tone='light'] #app-update-toast {
   padding: 0;
 }
 
-.weather-test-panel fieldset.test-section {
-  margin-top: 16px;
-  padding-top: 0;
+.test-panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid var(--panel-hairline);
 }
 
-.weather-test-panel .mt-3 {
-  margin-top: 8px;
-}
-
-.weather-test-panel .pt-3 {
-  padding-top: 8px;
-}
-
-.weather-test-panel .test-chip-btn {
-  padding-top: 6px;
-  padding-bottom: 6px;
-}
-
-.weather-test-panel .test-strike-btn {
-  padding-top: 6px;
-  padding-bottom: 6px;
-}
-
-.weather-test-panel .test-section-label {
-  margin-bottom: 4px;
+.test-panel-mark {
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  background: #7dd3fc;
+  transform: translateY(-1px);
 }
 
 .test-panel-title {
-  color: #f8fafc;
-  font-size: 14px;
-  font-weight: 600;
+  color: var(--panel-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 1.3;
 }
 
 .test-section-label {
-  color: rgba(248, 250, 252, 0.76);
+  display: block;
+  color: var(--panel-ink-muted);
+  font-family: var(--font-mono);
   font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-weight: 400;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
-  margin-bottom: 6px;
+  margin: 0 0 12px;
+  padding-right: 64px;
 }
 
+.test-section-caption {
+  color: var(--panel-ink-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  margin: 0 0 12px;
+}
+
+.test-section-block {
+  border-bottom: 1px solid var(--panel-hairline-soft);
+}
+
+.test-section-block:last-of-type {
+  border-bottom: 0;
+}
+
+.test-time-row,
+.test-temp-row,
+.test-inline-row {
+  position: relative;
+}
+
+.test-time-row > .test-slider-value,
+.test-temp-row > .test-slider-value,
+.test-inline-row > .test-slider-value {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.test-segmented {
+  display: grid;
+  gap: 12px 14px;
+}
+
+.test-five-col {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.test-four-col {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.test-three-col {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.test-time-row .test-segmented,
+.test-temp-row .test-segmented {
+  margin-bottom: 14px;
+}
+
+/* Ultra-thin 1px instrument slider with a crisp sky-blue square thumb */
 .test-slider {
-  accent-color: #38bdf8;
-  height: 18px;
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 1px;
+  margin: 8px 0 6px;
+  background: var(--panel-hairline);
+  border: none;
+  border-radius: 0;
   cursor: pointer;
+}
+
+.test-slider:focus-visible {
+  outline: 1px solid #7dd3fc;
+  outline-offset: 6px;
+}
+
+.test-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 8px;
+  height: 8px;
+  background: #7dd3fc;
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
+  transition: transform 0.15s ease-out;
+}
+
+.test-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.25);
+}
+
+.test-slider::-moz-range-thumb {
+  width: 8px;
+  height: 8px;
+  background: #7dd3fc;
+  border: none;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.test-slider::-moz-range-track {
+  height: 1px;
+  background: var(--panel-hairline);
+  border: none;
 }
 
 .test-slider-value {
-  color: #f8fafc;
-  font-size: 11px;
-  font-weight: 600;
+  color: var(--panel-ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
-  min-width: 44px;
+  min-width: 48px;
   text-align: right;
+  line-height: 1.3;
 }
 
-/* Back-to-live text button: dimmed/disabled while already live,
-   sky-blue once a test override is active */
+/* Return-to-live action: an underlined mono caption, sky-blue when simulating */
 .test-live-btn {
-  font-size: 12px;
-  font-weight: 500;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0 0 3px;
   border: none;
-  border-radius: 6px;
-  padding: 4px 8px;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
   background: transparent;
-  color: rgba(248, 250, 252, 0.65);
+  color: var(--panel-ink-muted);
   cursor: pointer;
   transition:
-    background-color 0.16s ease,
-    color 0.16s ease,
-    opacity 0.16s ease;
+    border-color 0.15s ease-out,
+    color 0.15s ease-out,
+    opacity 0.15s ease-out;
 }
 
 .test-live-btn[data-active='true'] {
-  /* Already live (override === null): nothing to go back to */
   opacity: 0.35;
   pointer-events: none;
 }
 
 .test-live-btn[data-active='false'] {
   color: #7dd3fc;
+  border-bottom-color: rgba(125, 211, 252, 0.55);
 }
 
 .test-live-btn[data-active='false']:hover,
 .test-live-btn[data-active='false']:focus-visible {
-  background: rgba(125, 211, 252, 0.1);
-  color: #7dd3fc;
+  color: #bae6fd;
+  border-bottom-color: #7dd3fc;
 }
 
-/* Condition / intensity text buttons: bare by default, soft fill on
-   hover, slightly stronger fill + semibold when selected (no pill, no bar) */
+.test-live-btn:focus-visible {
+  outline: 1px solid #7dd3fc;
+  outline-offset: 3px;
+}
+
+/* Segmented controls: quiet left-aligned captions with a sky-blue underline
+   marking the active option — no filled chips, no pills, no boxes */
 .test-chip-btn {
   display: block;
   width: 100%;
-  text-align: center;
-  padding: 8px 0;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 500;
+  text-align: left;
+  padding: 0 0 6px;
   border: none;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
   background: transparent;
-  color: rgba(248, 250, 252, 0.65);
+  color: var(--panel-ink-muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.35;
   cursor: pointer;
   transition:
-    background-color 0.16s ease,
-    color 0.16s ease;
+    border-color 0.15s ease-out,
+    color 0.15s ease-out;
 }
 
 .test-chip-btn:not(:disabled):hover,
 .test-chip-btn:not(:disabled):focus-visible {
-  background: rgba(255, 255, 255, 0.06);
-  color: #f8fafc;
+  color: var(--panel-ink);
+  border-bottom-color: var(--panel-hairline);
+}
+
+.test-chip-btn:focus-visible {
+  outline: 1px solid #7dd3fc;
+  outline-offset: 3px;
 }
 
 .test-chip-btn[data-active='true'] {
-  background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
-  font-weight: 600;
+  color: var(--panel-ink);
+  border-bottom-color: #7dd3fc;
 }
 
 /* Intensity is meaningless under clear skies */
 .test-chip-btn:disabled {
-  opacity: 0.3;
+  opacity: 0.28;
   cursor: default;
 }
 
-.test-intensity-row {
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+.test-panel-foot {
+  border-top: 1px solid var(--panel-hairline);
+  padding-top: 14px;
+  margin-top: 4px;
 }
 
-/* Lightning action: full-width bare text, warm amber on hover */
+/* Lightning action: a quiet line bolt and underlined caption */
 .test-strike-btn {
-  display: block;
-  width: 100%;
-  text-align: center;
-  padding: 8px 0;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 4px;
   border: none;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
   background: transparent;
-  color: rgba(248, 250, 252, 0.75);
+  color: var(--panel-ink);
+  font-size: 12px;
+  font-weight: 400;
   cursor: pointer;
   transition:
-    background-color 0.16s ease,
-    color 0.16s ease;
+    border-color 0.15s ease-out,
+    color 0.15s ease-out;
+}
+
+.test-strike-btn::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M9.2 1.5 3.6 9h4.6l-1 5.5L12.4 7H7.8l1.4-5.5Z'/%3E%3C/svg%3E") no-repeat center / contain;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.4' stroke-linejoin='round'%3E%3Cpath d='M9.2 1.5 3.6 9h4.6l-1 5.5L12.4 7H7.8l1.4-5.5Z'/%3E%3C/svg%3E") no-repeat center / contain;
 }
 
 .test-strike-btn:hover,
 .test-strike-btn:focus-visible {
-  background: rgba(251, 191, 36, 0.1);
-  color: #fde68a;
+  color: #7dd3fc;
+  border-bottom-color: rgba(125, 211, 252, 0.6);
+}
+
+.test-strike-btn:focus-visible {
+  outline: 1px solid #7dd3fc;
+  outline-offset: 3px;
 }
 
 /* Globe World Map Modal */
@@ -1235,10 +1406,12 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 .globe-card {
-  background: rgba(10, 16, 30, 0.86);
-  border: none;
+  background: rgba(8, 13, 30, 0.78);
+  backdrop-filter: blur(26px) saturate(120%);
+  -webkit-backdrop-filter: blur(26px) saturate(120%);
+  border: 1px solid var(--panel-hairline);
   border-radius: 0;
-  color: rgba(244, 248, 255, 0.96);
+  color: var(--panel-ink);
   box-shadow: none;
   max-height: 100%;
   max-height: calc(100vh - 2rem);
@@ -1324,8 +1497,8 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 .city-pin-btn[data-selected='true'] .city-pin-core {
-  background: #fcd34d;
-  box-shadow: 0 0 14px rgba(252, 211, 77, 0.9);
+  background: #7dd3fc;
+  box-shadow: 0 0 14px rgba(125, 211, 252, 0.65);
 }
 
 /* Bezel-less pin label: bare text with a shadow for legibility over the map */
@@ -1379,7 +1552,7 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 .city-pin-btn[data-selected='true'] .city-pin-label {
-  color: #fde68a;
+  color: #bae6fd;
 }
 
 /* Responsive accessible city pill bar below the world map */
@@ -1476,18 +1649,18 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 .city-pill-btn[data-selected='true'] {
-  background: rgba(252, 211, 77, 0.16);
-  color: #fef3c7;
+  background: rgba(125, 211, 252, 0.16);
+  color: #f1f5f9;
 }
 
 .city-pill-btn[data-selected='true'] .city-pill-dot {
-  background: #fcd34d;
+  background: #7dd3fc;
   opacity: 1;
-  box-shadow: 0 0 8px rgba(252, 211, 77, 0.75);
+  box-shadow: 0 0 8px rgba(125, 211, 252, 0.55);
 }
 
 .city-pill-btn[data-selected='true'] .city-pill-time {
-  color: #fde68a;
+  color: #bae6fd;
 }
 
 .city-pill-btn:focus-visible {
