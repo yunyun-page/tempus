@@ -33,7 +33,7 @@ import type { GlobeModal } from './ui/globeModal';
 import { DynamicBrandLogo } from './ui/dynamicLogo';
 import { HudController } from './ui/hud';
 import type { WeatherTestPanel, WeatherOverride } from './ui/weatherTestPanel';
-import { I18N, type Lang } from './ui/i18n';
+import { I18N, type I18nPack, type Lang } from './ui/i18n';
 import { isChromeFocusTarget, syncChromeInertState } from './ui/chromeVisibility';
 import { announceStatus } from './ui/liveRegion';
 import { activateAsyncFontStylesheets } from './utils/asyncFonts';
@@ -52,6 +52,7 @@ import { startVisibilityPoller } from './utils/visibilityPoller';
 import { createQualityMonitor, pickInitialQualityTier } from './utils/qualityTier';
 import { parseUrlState, replaceUrlState } from './utils/urlState';
 import { getLocalStorage, readStorage, writeStorage } from './utils/storage';
+import { isCoarsePointer } from './utils/device';
 
 const STORAGE_LANG_KEY = 'tempus_lang_v1';
 const STORAGE_AUTOHIDE_KEY = 'tempus_autohide_v1';
@@ -59,6 +60,14 @@ const STORAGE_LOW_LIGHT_KEY = 'tempus_lowlight_v1';
 
 type LowLightMode = 'auto' | 'on' | 'off';
 const WEATHER_REFRESH_MS = 15 * 60 * 1000;
+
+function lowLightLabel(pack: I18nPack, mode: LowLightMode): string {
+  return mode === 'auto' ? pack.lowlightAutoLabel : mode === 'on' ? pack.lowlightOnLabel : pack.lowlightOffLabel;
+}
+
+function motionLabel(pack: I18nPack, mode: MotionMode): string {
+  return mode === 'auto' ? pack.motionAutoLabel : mode === 'reduced' ? pack.motionReducedLabel : pack.motionFullLabel;
+}
 
 interface AppState {
   lang: Lang;
@@ -155,24 +164,25 @@ function bootstrap(): void {
     keyframes: getAnchoredKeyframes(),
   };
 
+  const setWeatherSnapshot = (snapshot: WeatherSnapshot, cached: boolean) => {
+    state.weather = snapshot;
+    state.weatherCached = cached;
+    if (snapshot.timeZone) {
+      state.location.timeZone = snapshot.timeZone;
+    }
+    state.keyframes = getAnchoredKeyframes(snapshot.sunriseHour, snapshot.sunsetHour);
+    state.weatherFailed = false;
+  };
+
   // Instant first paint from the last persisted snapshot (offline-friendly);
   // a live fetch still runs in the background and replaces it.
   const persistedWeather = loadPersistedWeather(state.location.lat, state.location.lon);
   if (persistedWeather) {
-    state.weather = persistedWeather.snapshot;
-    state.weatherCached = true;
-    if (persistedWeather.snapshot.timeZone) {
-      state.location.timeZone = persistedWeather.snapshot.timeZone;
-    }
-    state.keyframes = getAnchoredKeyframes(
-      persistedWeather.snapshot.sunriseHour,
-      persistedWeather.snapshot.sunsetHour,
-    );
+    setWeatherSnapshot(persistedWeather.snapshot, true);
   }
 
   const deviceSignals = {
-    coarsePointer:
-      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches,
+    coarsePointer: isCoarsePointer(),
     hardwareConcurrency: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
     deviceMemoryGb:
       typeof navigator !== 'undefined'
@@ -227,13 +237,7 @@ function bootstrap(): void {
         options,
       );
       if (reqId !== weatherRequestId) return;
-      state.weather = snapshot;
-      state.weatherCached = false;
-      if (snapshot.timeZone) {
-        state.location.timeZone = snapshot.timeZone;
-      }
-      state.keyframes = getAnchoredKeyframes(snapshot.sunriseHour, snapshot.sunsetHour);
-      state.weatherFailed = false;
+      setWeatherSnapshot(snapshot, false);
       savePersistedWeather(state.location.lat, state.location.lon, snapshot);
       markHudDirty();
     } catch {
@@ -285,6 +289,12 @@ function bootstrap(): void {
 
     const shouldAllowIpFallback = !options?.skipIpFallback && state.location.source !== 'gps';
 
+    const acceptLocation = async (loc: LocationInfo, allowWhenGps: boolean): Promise<void> => {
+      if (reqId !== locationRequestId) return;
+      if (!allowWhenGps && state.location.source === 'gps') return;
+      await applyDetectedLocation(loc, reqId);
+    };
+
     preciseInFlight = true;
     await runLocationDetection({
       shouldAllowIpFallback,
@@ -299,14 +309,8 @@ function bootstrap(): void {
           preciseInFlight = false;
         }
       },
-      onIpLocation: async (ipLoc) => {
-        if (reqId !== locationRequestId || state.location.source === 'gps') return;
-        await applyDetectedLocation(ipLoc, reqId);
-      },
-      onGpsLocation: async (gpsLoc) => {
-        if (reqId !== locationRequestId) return;
-        await applyDetectedLocation(gpsLoc, reqId);
-      },
+      onIpLocation: (ipLoc) => acceptLocation(ipLoc, false),
+      onGpsLocation: (gpsLoc) => acceptLocation(gpsLoc, true),
     });
   }
 
@@ -320,13 +324,7 @@ function bootstrap(): void {
     const cached = getCachedWeather(city.lat, city.lon);
     if (cached) {
       ++weatherRequestId;
-      state.weather = cached;
-      state.weatherCached = false;
-      if (cached.timeZone) {
-        state.location.timeZone = cached.timeZone;
-      }
-      state.keyframes = getAnchoredKeyframes(cached.sunriseHour, cached.sunsetHour);
-      state.weatherFailed = false;
+      setWeatherSnapshot(cached, false);
       savePersistedWeather(city.lat, city.lon, cached);
       markHudDirty();
       globeModal?.update(state.lang, state.location.id);
@@ -464,24 +462,14 @@ function bootstrap(): void {
     shareBtn?.setAttribute('title', pack.shareLabel);
     updateAutoHideLabel(lang);
     if (lowlightToggleBtn) {
-      const lowLabel =
-        lowLightMode === 'auto'
-          ? pack.lowlightAutoLabel
-          : lowLightMode === 'on'
-            ? pack.lowlightOnLabel
-            : pack.lowlightOffLabel;
+      const lowLabel = lowLightLabel(pack, lowLightMode);
       lowlightToggleBtn.setAttribute('aria-label', lowLabel);
       lowlightToggleBtn.setAttribute('title', lowLabel);
     }
     if (motionToggleBtn) {
-      const motionLabel =
-        motionMode === 'auto'
-          ? pack.motionAutoLabel
-          : motionMode === 'reduced'
-            ? pack.motionReducedLabel
-            : pack.motionFullLabel;
-      motionToggleBtn.setAttribute('aria-label', motionLabel);
-      motionToggleBtn.setAttribute('title', motionLabel);
+      const mLabel = motionLabel(pack, motionMode);
+      motionToggleBtn.setAttribute('aria-label', mLabel);
+      motionToggleBtn.setAttribute('title', mLabel);
     }
     if (shareCopiedLabelEl) shareCopiedLabelEl.textContent = pack.shareCopiedLabel;
     if (manualHintLabelEl) manualHintLabelEl.textContent = pack.manualHideHintLabel;
@@ -726,13 +714,7 @@ function bootstrap(): void {
     if (lowlightToggleBtn) {
       lowlightToggleBtn.dataset.mode = lowLightMode;
       lowlightToggleBtn.setAttribute('aria-pressed', String(lowLightActive));
-      const pack = I18N[state.lang];
-      const label =
-        lowLightMode === 'auto'
-          ? pack.lowlightAutoLabel
-          : lowLightMode === 'on'
-            ? pack.lowlightOnLabel
-            : pack.lowlightOffLabel;
+      const label = lowLightLabel(I18N[state.lang], lowLightMode);
       lowlightToggleBtn.setAttribute('aria-label', label);
       lowlightToggleBtn.setAttribute('title', label);
     }
@@ -767,13 +749,7 @@ function bootstrap(): void {
     if (motionToggleBtn) {
       motionToggleBtn.dataset.mode = motionMode;
       motionToggleBtn.setAttribute('aria-pressed', String(effectiveReducedMotion));
-      const pack = I18N[state.lang];
-      const label =
-        motionMode === 'auto'
-          ? pack.motionAutoLabel
-          : motionMode === 'reduced'
-            ? pack.motionReducedLabel
-            : pack.motionFullLabel;
+      const label = motionLabel(I18N[state.lang], motionMode);
       motionToggleBtn.setAttribute('aria-label', label);
       motionToggleBtn.setAttribute('title', label);
     }
@@ -811,8 +787,7 @@ function bootstrap(): void {
     }, 1500);
   };
   const onShareClick = async () => {
-    const isTouchDevice =
-      window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window;
+    const isTouchDevice = isCoarsePointer() || 'ontouchstart' in window;
     if (isTouchDevice && typeof navigator.share === 'function') {
       try {
         await navigator.share({

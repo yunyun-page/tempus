@@ -601,18 +601,22 @@ export async function detectIpOrDefaultLocation(): Promise<LocationInfo> {
   return locationFromCity(DEFAULT_CITY, { source: 'default', isCurrentLocation: true });
 }
 
-export async function queryGeolocationPermissionState(): Promise<PermissionState | null> {
+async function queryGeolocationPermissionStatus(): Promise<PermissionStatus | null> {
   if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
     return null;
   }
   try {
-    const status = await navigator.permissions.query({
+    return await navigator.permissions.query({
       name: 'geolocation' as PermissionName,
     });
-    return status?.state ?? null;
   } catch {
     return null;
   }
+}
+
+export async function queryGeolocationPermissionState(): Promise<PermissionState | null> {
+  const status = await queryGeolocationPermissionStatus();
+  return status?.state ?? null;
 }
 
 export interface LocationDetectionHandlers {
@@ -708,21 +712,13 @@ export async function runLocationDetection(
 }
 
 export function watchGeolocationPermission(onGranted: () => void): void {
-  if (typeof navigator === 'undefined' || !navigator.permissions?.query) {
-    return;
-  }
-  navigator.permissions
-    .query({ name: 'geolocation' as PermissionName })
-    .then((status) => {
-      status.addEventListener('change', () => {
-        if (status.state === 'granted') {
-          onGranted();
-        }
-      });
-    })
-    .catch(() => {
-      // Permissions API not supported for geolocation
+  void queryGeolocationPermissionStatus().then((status) => {
+    status?.addEventListener('change', () => {
+      if (status.state === 'granted') {
+        onGranted();
+      }
     });
+  });
 }
 
 export async function fetchLiveWeather(
