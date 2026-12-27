@@ -20,7 +20,6 @@ export interface HudUpdateInput {
   lang: Lang;
   location: LocationInfo;
   timeParts: LocalTimeParts;
-  solarElevationDeg: number;
   sky: InterpolatedSky;
   weather: WeatherSnapshot | null;
   weatherFailed: boolean;
@@ -80,6 +79,7 @@ export class HudController {
   private elCache = new Map<string, HTMLElement | null>();
   private lastDetailKey = '';
   private lastForecastKey = '';
+  private lastForecastSelection: number | null | undefined = undefined;
   private lastNowcastText = '';
   private readonly hooks: HudHooks;
   private forecastStripClickHandler: ((e: Event) => void) | null = null;
@@ -443,11 +443,42 @@ export class HudController {
 
     const selected = input.selectedForecastHour ?? null;
     const iconBase = input.reducedMotion ? 'static' : 'anim';
-    const key =
-      `${input.lang}|${selected ?? 'now'}|${iconBase}|` +
+    const baseKey =
+      `${input.lang}|${iconBase}|` +
       hours.map((h) => `${h.hour}:${Math.round(h.temperatureC)}:${h.precipitationProbability}:${h.weatherCode}:${h.isDay}`).join(',');
+
+    const updateHint = () => {
+      const hint = this.el('hud-forecast-hint');
+      if (!hint) return;
+      let hintText = '';
+      if (selected !== null) {
+        const pt = hours.find((h) => h.hour === selected);
+        hintText = `${String(selected).padStart(2, '0')}:00${pt ? ` · ${Math.round(pt.temperatureC)}°C ${pack.conditions[mapConditionForHour(pt.weatherCode)]}` : ''}`;
+      }
+      if (hint.textContent !== hintText) hint.textContent = hintText;
+    };
+
+    if (baseKey === this.lastForecastKey && strip.children.length > 0) {
+      // Same hour data: patch only selection state instead of rebuilding DOM.
+      if (this.lastForecastSelection !== selected) {
+        this.lastForecastSelection = selected;
+        for (const btn of Array.from(
+          strip.querySelectorAll<HTMLButtonElement>('[data-forecast-hour]'),
+        )) {
+          const raw = btn.dataset.forecastHour;
+          const isSelected = raw === 'now' ? selected === null : Number(raw) === selected;
+          btn.dataset.selected = String(isSelected);
+          btn.setAttribute('aria-pressed', String(isSelected));
+        }
+        updateHint();
+      }
+      return;
+    }
+
+    const key = `${baseKey}|${selected ?? 'now'}`;
     if (key === this.lastForecastKey) return;
-    this.lastForecastKey = key;
+    this.lastForecastKey = baseKey;
+    this.lastForecastSelection = selected;
 
     const nowBtn = `<button type="button" class="forecast-chip forecast-chip-now" data-forecast-hour="now" aria-pressed="${selected === null}" data-selected="${selected === null}"><span class="forecast-chip-hour">${pack.forecastNowLabel}</span></button>`;
     const chips = hours
@@ -464,17 +495,7 @@ export class HudController {
       })
       .join('');
     strip.innerHTML = nowBtn + chips;
-
-    // Accessibility hint: describe the current preview selection.
-    const hint = this.el('hud-forecast-hint');
-    if (hint) {
-      let hintText = '';
-      if (selected !== null) {
-        const pt = hours.find((h) => h.hour === selected);
-        hintText = `${String(selected).padStart(2, '0')}:00${pt ? ` · ${Math.round(pt.temperatureC)}°C ${pack.conditions[mapConditionForHour(pt.weatherCode)]}` : ''}`;
-      }
-      if (hint.textContent !== hintText) hint.textContent = hintText;
-    }
+    updateHint();
   }
 
   private renderWeatherGrid(

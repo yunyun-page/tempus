@@ -17,8 +17,9 @@ import { createSkyMaterial } from './skyShader';
 import { createCloudMaterial } from './cloudShader';
 import { WeatherSystem } from './weatherSystem';
 import { WindSystem } from './windSystem';
+import { dprCapForTier, type QualityTier } from '../../utils/qualityTier';
 
-/** Per-frame state pushed from the main loop (same shape as the old 2D engine). */
+/** Per-frame state pushed from the main loop. */
 export interface SkyRenderState {
   hourFloat: number;
   sunriseHour: number;
@@ -27,7 +28,6 @@ export interface SkyRenderState {
   /** Altitude to shade with (differs from real while a tick preview is active). */
   shaderSunAltitudeDeg?: number;
   sunAzimuthDeg?: number;
-  isDay: boolean;
   condition: WeatherCondition;
   intensity: WeatherIntensity;
   cloudCover: number; // 0..100
@@ -171,8 +171,14 @@ export class ThreeSkyRenderer {
   private tmpUv = new Vector2();
   private sunDir = new Vector3(0, 1, 0);
   private moonDir = new Vector3(0, -1, 0);
+  private moonDate = new Date();
+  private dprCap: number;
 
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(
+    private canvas: HTMLCanvasElement,
+    options?: { qualityTier?: QualityTier },
+  ) {
+    this.dprCap = dprCapForTier(options?.qualityTier ?? 'high');
     this.renderer = new WebGLRenderer({
       canvas,
       antialias: false,
@@ -182,7 +188,7 @@ export class ThreeSkyRenderer {
       stencil: false,
     });
     this.renderer.autoClear = false;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.renderer.setPixelRatio(this.clampedDpr());
     this.renderer.toneMapping = NoToneMapping;
 
     this.camera = new PerspectiveCamera(FOV_DEG, 1, 0.1, 160);
@@ -192,7 +198,7 @@ export class ThreeSkyRenderer {
     this.shared = {
       uTime: { value: 0 },
       uResolution: { value: new Vector2(1, 1) },
-      uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 1.75) },
+      uPixelRatio: { value: this.clampedDpr() },
       uSunDirection: { value: this.sunDir },
       uMoonDirection: { value: this.moonDir },
       uMoonPhase: { value: 0 },
@@ -204,7 +210,6 @@ export class ThreeSkyRenderer {
       uPalette3: { value: new Color('#564f63') },
       uCloudCover: { value: 0 },
       uOpacity: { value: 0 },
-      uSunScreenDir: { value: new Vector2(0, 1) },
       uWindOffset: { value: this.wind.windOffset },
       uWarpClock: { value: 0 },
       uWindNorm: { value: 0 },
@@ -252,7 +257,7 @@ export class ThreeSkyRenderer {
 
     this.pendingW = this.canvas.clientWidth || window.innerWidth;
     this.pendingH = this.canvas.clientHeight || window.innerHeight;
-    this.pendingDpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    this.pendingDpr = this.clampedDpr();
     this.applyResize(true);
 
     if (typeof ResizeObserver !== 'undefined') {
@@ -262,8 +267,7 @@ export class ThreeSkyRenderer {
         if (!entry) return;
         const w = entry.contentRect.width || window.innerWidth;
         const h = entry.contentRect.height || window.innerHeight;
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-        this.queueResize(w, h, dpr);
+        this.queueResize(w, h, this.clampedDpr());
       });
       this.resizeObserver.observe(this.canvas);
     }
@@ -273,6 +277,17 @@ export class ThreeSkyRenderer {
     };
     window.addEventListener('resize', this.onWindowResize, { passive: true });
     this.bindDprListener();
+  }
+
+  private clampedDpr(): number {
+    return Math.min(window.devicePixelRatio || 1, this.dprCap);
+  }
+
+  public setQualityTier(tier: QualityTier): void {
+    const nextCap = dprCapForTier(tier);
+    if (nextCap === this.dprCap) return;
+    this.dprCap = nextCap;
+    this.markResizeDirty();
   }
 
   private frustumHeightAt(dist: number): number {
@@ -292,8 +307,7 @@ export class ThreeSkyRenderer {
     if (this.disposed) return;
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
-    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
-    this.queueResize(w, h, dpr);
+    this.queueResize(w, h, this.clampedDpr());
   }
 
   private bindDprListener(): void {
@@ -304,7 +318,7 @@ export class ThreeSkyRenderer {
     if (!mql) return;
     const onChange = () => {
       if (this.disposed) return;
-      const nextDpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      const nextDpr = this.clampedDpr();
       this.pendingDpr = nextDpr;
       if (nextDpr !== this.lastDpr) {
         this.resizeDirty = true;
@@ -335,7 +349,7 @@ export class ThreeSkyRenderer {
     if (this.disposed) return;
     this.pendingW = this.canvas.clientWidth || window.innerWidth;
     this.pendingH = this.canvas.clientHeight || window.innerHeight;
-    this.pendingDpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    this.pendingDpr = this.clampedDpr();
     this.resizeDirty = true;
   }
 
@@ -440,7 +454,8 @@ export class ThreeSkyRenderer {
     const moonAltitude = Math.max(-25, Math.min(62, -shaderAlt * 0.95));
     directionFromAzAlt(azimuth + 180, Math.max(-10, Math.min(24, moonAltitude)), this.moonDir);
     uniforms.uMoonAltitude.value = moonAltitude;
-    uniforms.uMoonPhase.value = getMoonPhase(new Date());
+    this.moonDate.setTime(Date.now());
+    uniforms.uMoonPhase.value = getMoonPhase(this.moonDate);
 
     // Live palette (only re-parsed when a stop actually changes).
     if (state.paletteStops && state.paletteStops.length >= 4) {
@@ -486,48 +501,56 @@ export class ThreeSkyRenderer {
     const sp = state.special ?? null;
     const temp = state.temperatureC;
     const latAbs = Math.abs(state.latitude ?? 0);
-    const phenomTargets = {
-      storm:
-        sp === 'storm' ? 1 : state.condition === 'thunderstorm' && wind.smoothedSpeed >= 12 ? 1 : 0,
-      blizzard:
-        sp === 'blizzard' ? 1 : state.condition === 'snow' && wind.smoothedSpeed >= 8 ? 1 : 0,
-      hail: sp === 'hail' ? 1 : state.wmoCode === 96 || state.wmoCode === 99 ? 0.8 : 0,
-      aurora:
-        sp === 'aurora'
-          ? 0.85
-          : latAbs >= 60 && shaderAlt < -12 && cover < 0.35
-            ? 0.8
-            : 0,
-      dust:
-        sp === 'dust'
-          ? 1
-          : (state.condition === 'fog' && wind.smoothedSpeed >= 6) ||
-              (state.condition === 'cloudy' && wind.smoothedSpeed >= 9 && (temp ?? 0) >= 15)
-            ? 0.8
-            : 0,
-      rainbow:
-        sp === 'rainbow'
-          ? 0.85
-          : state.condition === 'rain' && shaderAlt > 5 && shaderAlt < 42
-            ? 0.6
-            : 0,
-      heat:
-        sp === 'heat' ? 0.9 : (temp ?? -99) >= 33 && shaderAlt > 25 ? 0.85 : 0,
-      frost:
-        sp === 'frost' ? 0.7 : temp !== undefined && temp <= -8 ? clamp01((-8 - temp) / 12) : 0,
-      glass:
-        state.glassRain !== undefined
-          ? state.glassRain
-            ? 1
-            : 0
-          : state.condition === 'rain' || state.condition === 'thunderstorm'
-            ? 1
-            : 0,
-    };
     const phenomK = 1 - Math.exp(-dt / 0.9);
-    (Object.keys(phenomTargets) as Array<keyof typeof phenomTargets>).forEach((key) => {
-      this.phenom[key] += (phenomTargets[key] - this.phenom[key]) * phenomK;
-    });
+    const step = (key: keyof typeof this.phenom, target: number) => {
+      this.phenom[key] += (target - this.phenom[key]) * phenomK;
+    };
+    step(
+      'storm',
+      sp === 'storm' ? 1 : state.condition === 'thunderstorm' && wind.smoothedSpeed >= 12 ? 1 : 0,
+    );
+    step(
+      'blizzard',
+      sp === 'blizzard' ? 1 : state.condition === 'snow' && wind.smoothedSpeed >= 8 ? 1 : 0,
+    );
+    step('hail', sp === 'hail' ? 1 : state.wmoCode === 96 || state.wmoCode === 99 ? 0.8 : 0);
+    step(
+      'aurora',
+      sp === 'aurora'
+        ? 0.85
+        : latAbs >= 60 && shaderAlt < -12 && cover < 0.35
+          ? 0.8
+          : 0,
+    );
+    step(
+      'dust',
+      sp === 'dust'
+        ? 1
+        : (state.condition === 'fog' && wind.smoothedSpeed >= 6) ||
+            (state.condition === 'cloudy' && wind.smoothedSpeed >= 9 && (temp ?? 0) >= 15)
+          ? 0.8
+          : 0,
+    );
+    step(
+      'rainbow',
+      sp === 'rainbow'
+        ? 0.85
+        : state.condition === 'rain' && shaderAlt > 5 && shaderAlt < 42
+          ? 0.6
+          : 0,
+    );
+    step('heat', sp === 'heat' ? 0.9 : (temp ?? -99) >= 33 && shaderAlt > 25 ? 0.85 : 0);
+    step('frost', sp === 'frost' ? 0.7 : temp !== undefined && temp <= -8 ? clamp01((-8 - temp) / 12) : 0);
+    step(
+      'glass',
+      state.glassRain !== undefined
+        ? state.glassRain
+          ? 1
+          : 0
+        : state.condition === 'rain' || state.condition === 'thunderstorm'
+          ? 1
+          : 0,
+    );
     uniforms.uStormDark.value = this.phenom.storm;
     uniforms.uWhiteout.value = this.phenom.blizzard;
     uniforms.uAurora.value = this.phenom.aurora;
@@ -540,10 +563,6 @@ export class ThreeSkyRenderer {
     const overcastTarget = overcastFor(state.condition, state.intensity, state.cloudCover);
     this.overcast += (overcastTarget - this.overcast) * phenomK;
     uniforms.uOvercast.value = this.overcast;
-    (uniforms.uSunScreenDir.value as Vector2).set(
-      this.sunDir.x,
-      Math.max(this.sunDir.y, 0) * 0.75 + 0.12,
-    );
 
     // Horizon mist for heavy rain, lighter for storms/snow; phenomena
     // (storm banks, dust haze, blizzard whiteout) raise it further.

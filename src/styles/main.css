@@ -147,12 +147,196 @@ body[data-sky-tone='light'] .weather-mini-value {
   color: rgba(15, 23, 42, 0.92);
 }
 
+.weather-mini-icon {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  vertical-align: -4px;
+}
+
+/* Short-range nowcast hint ("비 15분 뒤 그침") */
+.hud-nowcast {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--accent-glow);
+}
+
+/* Extended current metrics (feels-like, humidity, pressure, gusts, UV...) */
+.weather-detail-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin: 14px 0 0;
+}
+
+.weather-detail-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.weather-detail-grid .weather-mini-label {
+  font-size: 10.5px;
+}
+
+.weather-detail-grid .weather-mini-value {
+  font-size: 13.5px;
+}
+
+/* 24h hourly forecast strip: horizontally scrollable chip row */
+.hud-forecast-region {
+  margin-top: 18px;
+  min-width: 0;
+}
+
+.hud-forecast-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.hud-forecast-title {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(248, 250, 252, 0.86);
+}
+
+body[data-sky-tone='light'] .hud-forecast-title {
+  color: rgba(15, 23, 42, 0.72);
+}
+
+.hud-forecast-hint {
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--accent-glow);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hud-forecast-strip {
+  display: flex;
+  gap: 6px;
+  padding: 2px 2px 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(248, 250, 252, 0.22) transparent;
+}
+
+.forecast-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  min-width: 52px;
+  padding: 7px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+body[data-sky-tone='light'] .forecast-chip {
+  background: rgba(15, 23, 42, 0.06);
+  color: rgba(15, 23, 42, 0.92);
+}
+
+.forecast-chip:hover,
+.forecast-chip:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+body[data-sky-tone='light'] .forecast-chip:hover,
+body[data-sky-tone='light'] .forecast-chip:focus-visible {
+  background: rgba(15, 23, 42, 0.12);
+}
+
+.forecast-chip:focus-visible {
+  outline: 2px solid var(--control-focus-ring);
+  outline-offset: 2px;
+}
+
+.forecast-chip[data-selected='true'] {
+  border-color: var(--accent-glow);
+  background: rgba(125, 211, 252, 0.16);
+}
+
+body[data-sky-tone='light'] .forecast-chip[data-selected='true'] {
+  background: rgba(2, 132, 199, 0.12);
+}
+
+.forecast-chip-now {
+  justify-content: center;
+}
+
+.forecast-chip-hour {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.88;
+}
+
+.forecast-chip-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+.forecast-chip-temp {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.forecast-chip-pop {
+  font-size: 10px;
+  color: #7dd3fc;
+}
+
+body[data-sky-tone='light'] .forecast-chip-pop {
+  color: #0369a1;
+}
+
+/* Unlayered rules above outrank Tailwind's layered `.hidden` utility. */
+.hud-nowcast.hidden,
+.weather-detail-grid.hidden,
+.hud-forecast-region.hidden {
+  display: none;
+}
+
 /* Narrow screens: 2x2 mini grid instead of a single row */
 @media (max-width: 639px) {
   .weather-mini-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px 20px;
+  }
+
+  .weather-detail-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
   }
 }
 
@@ -417,11 +601,6 @@ body[data-sky-tone='light'] .test-badge {
     color 0.18s ease;
 }
 
-.chrome-icon-btn:focus-visible {
-  outline: 2px solid var(--accent-glow);
-  outline-offset: 2px;
-}
-
 .chrome-icon-btn:hover,
 .chrome-icon-btn:focus-visible {
   background: var(--control-hover-bg);
@@ -554,22 +733,6 @@ html[data-reduced-motion='true'] #motion-toggle-btn[data-mode='auto']:focus-visi
   background: var(--control-active-bg);
 }
 
-.lowlight-auto-badge {
-  display: none;
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  padding: 1px 3px;
-  border-radius: 4px;
-  background: var(--control-badge-bg);
-  color: var(--control-badge-ink);
-  font-size: 9px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  pointer-events: none;
-}
-
 #lowlight-toggle-btn[data-mode='auto'] .lowlight-auto-badge {
   display: block;
 }
@@ -601,22 +764,6 @@ html[data-reduced-motion='true'] #motion-toggle-btn[data-mode='auto'] {
 #motion-toggle-btn[data-mode='full'] {
   color: var(--control-ink-off);
   background: transparent;
-}
-
-.motion-auto-badge {
-  display: none;
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  padding: 1px 3px;
-  border-radius: 4px;
-  background: var(--control-badge-bg);
-  color: var(--control-badge-ink);
-  font-size: 9px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  pointer-events: none;
 }
 
 #motion-toggle-btn[data-mode='auto'] .motion-auto-badge {
@@ -899,6 +1046,7 @@ body[data-sky-tone='light'] #app-update-toast {
    exactly a 12px gap to the trigger (the footer inset its trigger by py-3). */
 .weather-test-panel {
   bottom: 100%;
+  padding: 12px 14px;
   max-height: min(94vh, calc(100vh - 140px));
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -911,12 +1059,6 @@ body[data-sky-tone='light'] #app-update-toast {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
-}
-
-/* Compact density so every control fits without scrolling on normal
-   viewports (content height stays under the panel's max-height). */
-.weather-test-panel {
-  padding: 12px 14px;
 }
 
 :where(.weather-test-panel fieldset) {
@@ -1369,73 +1511,85 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html:not([data-reduced-motion='false']) .pulse-bar,
-  html:not([data-reduced-motion='false']) .city-pin-ring,
-  html:not([data-reduced-motion='false']) .city-pin-btn:hover .city-pin-ring,
-  html:not([data-reduced-motion='false']) .city-pin-btn:focus-visible .city-pin-ring,
-  html:not([data-reduced-motion='false']) .city-pin-btn[data-highlighted='true'] .city-pin-ring,
-  html:not([data-reduced-motion='false']) .city-pin-btn[data-selected='true'] .city-pin-ring {
+  html:not([data-reduced-motion='false']) :is(
+    .pulse-bar,
+    .city-pin-ring,
+    .city-pin-btn:hover .city-pin-ring,
+    .city-pin-btn:focus-visible .city-pin-ring,
+    .city-pin-btn[data-highlighted='true'] .city-pin-ring,
+    .city-pin-btn[data-selected='true'] .city-pin-ring
+  ) {
     animation: none;
   }
 
-  html:not([data-reduced-motion='false']) #sky-canvas,
-  html:not([data-reduced-motion='false']) .obs-trigger-btn,
-  html:not([data-reduced-motion='false']) .hub-brand-link,
-  html:not([data-reduced-motion='false']) .obs-trigger-indicator,
-  html:not([data-reduced-motion='false']) #app-brand,
-  html:not([data-reduced-motion='false']) #app-header-controls,
-  html:not([data-reduced-motion='false']) #app-footer,
-  html:not([data-reduced-motion='false']) #manual-hide-hint,
-  html:not([data-reduced-motion='false']) #app-update-toast,
-  html:not([data-reduced-motion='false']) #lowlight-dim,
-  html:not([data-reduced-motion='false']) .hero-readable,
-  html:not([data-reduced-motion='false']) #app-header,
-  html:not([data-reduced-motion='false']) .chrome-icon-btn,
-  html:not([data-reduced-motion='false']) .city-pill-btn,
-  html:not([data-reduced-motion='false']) .city-pill-dot,
-  html:not([data-reduced-motion='false']) .share-copied-label,
-  html:not([data-reduced-motion='false']) .swatch-chip,
-  html:not([data-reduced-motion='false']) .test-live-btn,
-  html:not([data-reduced-motion='false']) .test-chip-btn,
-  html:not([data-reduced-motion='false']) .test-strike-btn,
-  html:not([data-reduced-motion='false']) .city-pin-core,
-  html:not([data-reduced-motion='false']) .city-pin-label,
-  html:not([data-reduced-motion='false']) #main-stage-content {
+  html:not([data-reduced-motion='false']) :is(
+    #sky-canvas,
+    .obs-trigger-btn,
+    .hub-brand-link,
+    .obs-trigger-indicator,
+    #app-brand,
+    #app-header-controls,
+    #app-footer,
+    #manual-hide-hint,
+    #manual-restore-btn,
+    #app-update-toast,
+    #lowlight-dim,
+    .hero-readable,
+    #app-header,
+    .chrome-icon-btn,
+    .city-pill-btn,
+    .city-pill-dot,
+    .share-copied-label,
+    .swatch-chip,
+    .test-live-btn,
+    .test-chip-btn,
+    .test-strike-btn,
+    .city-pin-core,
+    .city-pin-label,
+    .forecast-chip,
+    #main-stage-content
+  ) {
     transition: none;
   }
 }
 
-html[data-reduced-motion='true'] .pulse-bar,
-html[data-reduced-motion='true'] .city-pin-ring,
-html[data-reduced-motion='true'] .city-pin-btn:hover .city-pin-ring,
-html[data-reduced-motion='true'] .city-pin-btn:focus-visible .city-pin-ring,
-html[data-reduced-motion='true'] .city-pin-btn[data-highlighted='true'] .city-pin-ring,
-html[data-reduced-motion='true'] .city-pin-btn[data-selected='true'] .city-pin-ring {
+html[data-reduced-motion='true'] :is(
+  .pulse-bar,
+  .city-pin-ring,
+  .city-pin-btn:hover .city-pin-ring,
+  .city-pin-btn:focus-visible .city-pin-ring,
+  .city-pin-btn[data-highlighted='true'] .city-pin-ring,
+  .city-pin-btn[data-selected='true'] .city-pin-ring
+) {
   animation: none;
 }
 
-html[data-reduced-motion='true'] #sky-canvas,
-html[data-reduced-motion='true'] .obs-trigger-btn,
-html[data-reduced-motion='true'] .hub-brand-link,
-html[data-reduced-motion='true'] .obs-trigger-indicator,
-html[data-reduced-motion='true'] #app-brand,
-html[data-reduced-motion='true'] #app-header-controls,
-html[data-reduced-motion='true'] #app-footer,
-html[data-reduced-motion='true'] #manual-hide-hint,
-html[data-reduced-motion='true'] #app-update-toast,
-html[data-reduced-motion='true'] #lowlight-dim,
-html[data-reduced-motion='true'] .hero-readable,
-html[data-reduced-motion='true'] #app-header,
-html[data-reduced-motion='true'] .chrome-icon-btn,
-html[data-reduced-motion='true'] .city-pill-btn,
-html[data-reduced-motion='true'] .city-pill-dot,
-html[data-reduced-motion='true'] .share-copied-label,
-html[data-reduced-motion='true'] .swatch-chip,
-html[data-reduced-motion='true'] .test-live-btn,
-html[data-reduced-motion='true'] .test-chip-btn,
-html[data-reduced-motion='true'] .test-strike-btn,
-html[data-reduced-motion='true'] .city-pin-core,
-html[data-reduced-motion='true'] .city-pin-label,
-html[data-reduced-motion='true'] #main-stage-content {
+html[data-reduced-motion='true'] :is(
+  #sky-canvas,
+  .obs-trigger-btn,
+  .hub-brand-link,
+  .obs-trigger-indicator,
+  #app-brand,
+  #app-header-controls,
+  #app-footer,
+  #manual-hide-hint,
+  #manual-restore-btn,
+  #app-update-toast,
+  #lowlight-dim,
+  .hero-readable,
+  #app-header,
+  .chrome-icon-btn,
+  .city-pill-btn,
+  .city-pill-dot,
+  .share-copied-label,
+  .swatch-chip,
+  .test-live-btn,
+  .test-chip-btn,
+  .test-strike-btn,
+  .city-pin-core,
+  .city-pin-label,
+  .forecast-chip,
+  #main-stage-content
+) {
   transition: none;
 }

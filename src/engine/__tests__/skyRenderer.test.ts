@@ -49,7 +49,6 @@ const BASE_STATE: SkyRenderState = {
   sunriseHour: 6,
   sunsetHour: 18,
   solarElevationDeg: 45,
-  isDay: true,
   condition: 'clear',
   intensity: 'light',
   cloudCover: 10,

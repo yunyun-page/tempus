@@ -1,11 +1,11 @@
 import type { ThreeSkyRenderer, SkyRenderState } from './three/skyRenderer';
+import type { QualityTier } from '../utils/qualityTier';
 
 export type { SkyRenderState };
-/** Backwards-compatible alias for the previous 2D engine's state shape. */
-export type CanvasRenderState = SkyRenderState;
 
 export interface SkyCanvasEngineOptions {
   reducedMotion?: boolean;
+  qualityTier?: QualityTier;
 }
 
 /**
@@ -23,6 +23,7 @@ export class SkyCanvasEngine {
   private disposed = false;
   private webglSupported: boolean;
   private reducedMotion: boolean;
+  private qualityTier: QualityTier;
   private initPromise: Promise<void> | null = null;
   private framesRendered = 0;
   private pointer = { x: -9999, y: -9999, active: false };
@@ -33,6 +34,7 @@ export class SkyCanvasEngine {
       (typeof window !== 'undefined' &&
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this.qualityTier = options?.qualityTier ?? 'high';
     this.webglSupported = SkyCanvasEngine.hasWebGL();
     this.failed = !this.webglSupported;
 
@@ -85,7 +87,9 @@ export class SkyCanvasEngine {
           return;
         }
         if (!this.renderer) {
-          this.renderer = new mod.ThreeSkyRenderer(this.canvas);
+          this.renderer = new mod.ThreeSkyRenderer(this.canvas, {
+            qualityTier: this.qualityTier,
+          });
         }
       } catch {
         this.failed = true;
@@ -110,6 +114,13 @@ export class SkyCanvasEngine {
     if (this.webglSupported && !this.failed && !this.renderer) {
       void this.init();
     }
+  }
+
+  /** Adjust the render pixel-ratio cap when the device quality tier changes. */
+  public setQualityTier(tier: QualityTier): void {
+    if (this.qualityTier === tier) return;
+    this.qualityTier = tier;
+    this.renderer?.setQualityTier(tier);
   }
 
   /** Kept for API compatibility; sizing is normally driven by ResizeObserver and viewport listeners. */

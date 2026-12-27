@@ -26,7 +26,6 @@ export const CLOUD_FRAGMENT_SHADER = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vWorldDirection;
 
-uniform float uTime;
 uniform vec2 uResolution;
 uniform float uCloudCover;
 uniform float uOpacity;
@@ -155,7 +154,6 @@ export function createCloudMaterial(shared: Record<string, IUniform>): ShaderMat
     vertexShader: CLOUD_VERTEX_SHADER,
     fragmentShader: CLOUD_FRAGMENT_SHADER,
     uniforms: {
-      uTime: shared.uTime,
       uResolution: shared.uResolution,
       uCloudCover: shared.uCloudCover,
       uOpacity: shared.uOpacity,

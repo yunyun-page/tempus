@@ -24,6 +24,7 @@ vi.mock('../../engine/skyCanvas', () => ({
     clearPointer = vi.fn();
     triggerLightning = vi.fn();
     setReducedMotion = vi.fn();
+    setQualityTier = vi.fn();
   },
 }));
 
@@ -82,6 +83,7 @@ vi.mock('../../engine/weatherService', () => ({
   WEATHER_CACHE_TTL_MS: 10 * 60 * 1000,
   getCachedWeather: vi.fn(() => null),
   runLocationDetection: vi.fn(async () => {}),
+  sliceUpcomingHours: vi.fn(() => []),
 }));
 
 class FakeElement {
