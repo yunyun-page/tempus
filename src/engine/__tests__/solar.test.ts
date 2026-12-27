@@ -18,17 +18,34 @@ describe('solar utilities', () => {
     expect(formatHourToHM(23.999)).toBe('00:00');
   });
 
-  it('formats local date and weekday for the given IANA timezone', () => {
+  it('formats local meta date and weekday for the given IANA timezone', () => {
     const sample = new Date('2026-12-03T11:00:00Z'); // 20:00 KST on Thu Dec 3, 2026
     const seoul = getLocalTimeParts(sample, 'Asia/Seoul');
     expect(seoul.formattedHM).toBe('20:00');
-    expect(seoul.formattedDate.ko).toContain('2026');
     expect(seoul.metaDate).toBe('2026. 12. 03 THU');
-    expect(seoul.formattedDate.ko).toContain('12월');
-    expect(seoul.formattedDate.ko).toContain('3일');
-    expect(seoul.formattedDate.ko).toContain('목요일');
-    expect(seoul.formattedDate.en).toContain('2026');
-    expect(seoul.formattedDate.en).toContain('Dec');
+  });
+
+  it('resolves DST-aware zone abbreviations across transition days', () => {
+    const nyWinter = new Date('2026-01-15T12:00:00Z');
+    const nySummer = new Date('2026-07-15T12:00:00Z');
+    expect(getLocalTimeParts(nyWinter, 'America/New_York').tzAbbr).toBe('EST');
+    expect(getLocalTimeParts(nySummer, 'America/New_York').tzAbbr).toBe('EDT');
+
+    // 2026-03-08: US DST starts at 02:00 EST (07:00 UTC).
+    const beforeSpringForward = new Date('2026-03-08T06:30:00Z');
+    const afterSpringForward = new Date('2026-03-08T07:30:00Z');
+    expect(getLocalTimeParts(beforeSpringForward, 'America/New_York').tzAbbr).toBe('EST');
+    expect(getLocalTimeParts(afterSpringForward, 'America/New_York').tzAbbr).toBe('EDT');
+
+    // 2026-11-01: US DST ends at 02:00 EDT (06:00 UTC).
+    const beforeFallBack = new Date('2026-11-01T05:30:00Z');
+    const afterFallBack = new Date('2026-11-01T06:30:00Z');
+    expect(getLocalTimeParts(beforeFallBack, 'America/New_York').tzAbbr).toBe('EDT');
+    expect(getLocalTimeParts(afterFallBack, 'America/New_York').tzAbbr).toBe('EST');
+
+    // Southern hemisphere: Sydney observes DST in January, standard time in July.
+    expect(getLocalTimeParts(new Date('2026-01-15T00:00:00Z'), 'Australia/Sydney').tzAbbr).toBe('AEDT');
+    expect(getLocalTimeParts(new Date('2026-07-15T00:00:00Z'), 'Australia/Sydney').tzAbbr).toBe('AEST');
   });
 
   it('falls back to the system clock for an invalid time zone', () => {

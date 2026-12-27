@@ -130,7 +130,6 @@ function makeInput(): HudUpdateInput {
     lang: 'ko',
     location: SEOUL,
     timeParts: getLocalTimeParts(now, SEOUL.timeZone),
-    solarElevationDeg: 42,
     sky: interpolateSky(12),
     weather: null,
     weatherFailed: false,

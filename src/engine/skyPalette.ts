@@ -35,7 +35,6 @@ export interface InterpolatedSky {
   phaseName: { en: string; ko: string };
   isDay: boolean;
   tone: 'light' | 'dark';
-  lightRgb: RGB;
 }
 
 export const SKY_KEYFRAMES: readonly SkyKeyframe[] = [
@@ -467,10 +466,6 @@ export function interpolateSky(
   // text over the pale horizon slate stays readable.
   const tone: 'light' | 'dark' = avgLum > 0.34 - ocTone * 0.12 ? 'light' : 'dark';
 
-  const lightRgb: RGB = isDay
-    ? [255, 244, 214]
-    : [186, 212, 255];
-
   return {
     stops,
     hexStops,
@@ -479,6 +474,5 @@ export function interpolateSky(
     phaseName: phaseKf.name,
     isDay,
     tone,
-    lightRgb,
   };
 }

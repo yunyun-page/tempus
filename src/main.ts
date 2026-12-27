@@ -10,15 +10,25 @@ import {
   fetchLiveWeather,
   getCachedWeather,
   locationFromCity,
+  queryGeolocationPermissionState,
   requestPreciseGeolocation,
   reverseGeocode,
   runLocationDetection,
+  sliceUpcomingHours,
   watchGeolocationPermission,
   WEATHER_CACHE_TTL_MS,
   type LocationInfo,
   type WeatherSnapshot,
 } from './engine/weatherService';
 import { resolveEffectiveWeather } from './engine/effectiveWeather';
+import { summarizePrecipNowcast, type PrecipNowcastSummary } from './engine/precipNowcast';
+import {
+  findCityById,
+  loadPersistedCityId,
+  loadPersistedWeather,
+  savePersistedCityId,
+  savePersistedWeather,
+} from './engine/statePersistence';
 import { SkyCanvasEngine } from './engine/skyCanvas';
 import { GlobeModal } from './ui/globeModal';
 import { DynamicBrandLogo } from './ui/dynamicLogo';
@@ -40,6 +50,8 @@ import {
 import { createFrameScheduler, type FrameScheduler } from './utils/frameScheduler';
 import { createIdleAutoHide } from './utils/idleAutoHide';
 import { startVisibilityPoller } from './utils/visibilityPoller';
+import { createQualityMonitor, pickInitialQualityTier } from './utils/qualityTier';
+import { parseUrlState, replaceUrlState } from './utils/urlState';
 
 const STORAGE_LANG_KEY = 'tempus_lang_v1';
 const STORAGE_AUTOHIDE_KEY = 'tempus_autohide_v1';
@@ -52,9 +64,22 @@ interface AppState {
   lang: Lang;
   location: LocationInfo;
   weather: WeatherSnapshot | null;
+  weatherCached: boolean;
   weatherFailed: boolean;
   weatherOverride: WeatherOverride | null;
   keyframes: SkyKeyframe[];
+}
+
+function computeNowcast(weather: WeatherSnapshot | null, nowMs: number): PrecipNowcastSummary | null {
+  const slots = weather?.nowcast15;
+  if (!weather || !slots || slots.length === 0) return null;
+  const elapsedMin = (nowMs - weather.fetchedAt.getTime()) / 60_000;
+  return summarizePrecipNowcast(
+    slots.map((slot) => ({
+      offsetMin: slot.offsetMin - elapsedMin,
+      precipitationMm: slot.precipitationMm,
+    })),
+  );
 }
 
 function getInitialLowLightMode(): LowLightMode {
@@ -105,6 +130,7 @@ function bootstrap(): void {
   const updateToastLabelEl = document.getElementById('app-update-toast-label');
   const shareBtn = document.getElementById('share-btn');
   const shareCopiedLabelEl = document.getElementById('share-copied-label');
+  const dataSourceEl = document.getElementById('hud-data-source');
   const autohideToggleBtn = document.getElementById('autohide-toggle-btn');
   const autohideBadgeEl = document.getElementById('autohide-badge');
   const lowlightToggleBtn = document.getElementById('lowlight-toggle-btn');
@@ -126,19 +152,60 @@ function bootstrap(): void {
     return;
   }
 
+  const urlState = parseUrlState(window.location.search);
+  const initialCityId = urlState.city ?? loadPersistedCityId();
+  const initialCity = initialCityId ? findCityById(initialCityId) : null;
   const state: AppState = {
-    lang: getInitialLang(),
-    location: locationFromCity(DEFAULT_CITY, { source: 'default', isCurrentLocation: true }),
+    lang: urlState.lang ?? getInitialLang(),
+    location: initialCity
+      ? locationFromCity(initialCity)
+      : locationFromCity(DEFAULT_CITY, { source: 'default', isCurrentLocation: true }),
     weather: null,
+    weatherCached: false,
     weatherFailed: false,
     weatherOverride: null,
     keyframes: getAnchoredKeyframes(),
   };
 
+  // Instant first paint from the last persisted snapshot (offline-friendly);
+  // a live fetch still runs in the background and replaces it.
+  const persistedWeather = loadPersistedWeather(state.location.lat, state.location.lon);
+  if (persistedWeather) {
+    state.weather = persistedWeather.snapshot;
+    state.weatherCached = true;
+    if (persistedWeather.snapshot.timeZone) {
+      state.location.timeZone = persistedWeather.snapshot.timeZone;
+    }
+    state.keyframes = getAnchoredKeyframes(
+      persistedWeather.snapshot.sunriseHour,
+      persistedWeather.snapshot.sunsetHour,
+    );
+  }
+
+  const deviceSignals = {
+    coarsePointer:
+      typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches,
+    hardwareConcurrency: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
+    deviceMemoryGb:
+      typeof navigator !== 'undefined'
+        ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+        : undefined,
+    reducedMotion: effectiveReducedMotion,
+  };
+  const baseQualityTier = pickInitialQualityTier(deviceSignals);
+  const qualityMonitor = createQualityMonitor({ initialTier: baseQualityTier });
+
   const canvasEngine = new SkyCanvasEngine(canvasEl, {
     reducedMotion: effectiveReducedMotion,
+    qualityTier: qualityMonitor.tier,
   });
-  const hud = new HudController();
+  let forecastPreviewHour: number | null = null;
+  const hud = new HudController({
+    onSelectForecastHour: (hour) => {
+      forecastPreviewHour = hour;
+      markHudDirty();
+    },
+  });
   const brandLogo = new DynamicBrandLogo(document.getElementById('tempus-brand-logo'));
 
   // Smooth sky hour transition when switching cities on the Globe map
@@ -173,11 +240,13 @@ function bootstrap(): void {
       );
       if (reqId !== weatherRequestId) return;
       state.weather = snapshot;
+      state.weatherCached = false;
       if (snapshot.timeZone) {
         state.location.timeZone = snapshot.timeZone;
       }
       state.keyframes = getAnchoredKeyframes(snapshot.sunriseHour, snapshot.sunsetHour);
       state.weatherFailed = false;
+      savePersistedWeather(state.location.lat, state.location.lon, snapshot);
       markHudDirty();
     } catch {
       if (reqId !== weatherRequestId) return;
@@ -212,6 +281,16 @@ function bootstrap(): void {
     });
   }
 
+  async function applyDetectedLocation(nextLocation: LocationInfo, reqId: number): Promise<void> {
+    state.location = nextLocation;
+    forecastPreviewHour = null;
+    markHudDirty();
+    const weatherPromise = syncWeatherForCurrentLocation();
+    enrichLocationNameInBackground(reqId, nextLocation);
+    await weatherPromise;
+    globeModal.update(state.lang, state.location.id);
+  }
+
   async function selectMyLocation(options?: { skipIpFallback?: boolean }): Promise<void> {
     const reqId = ++locationRequestId;
     cancelPendingGraceTimer();
@@ -234,21 +313,11 @@ function bootstrap(): void {
       },
       onIpLocation: async (ipLoc) => {
         if (reqId !== locationRequestId || state.location.source === 'gps') return;
-        state.location = ipLoc;
-        markHudDirty();
-        const weatherPromise = syncWeatherForCurrentLocation();
-        enrichLocationNameInBackground(reqId, ipLoc);
-        await weatherPromise;
-        globeModal.update(state.lang, state.location.id);
+        await applyDetectedLocation(ipLoc, reqId);
       },
       onGpsLocation: async (gpsLoc) => {
         if (reqId !== locationRequestId) return;
-        state.location = gpsLoc;
-        markHudDirty();
-        const weatherPromise = syncWeatherForCurrentLocation();
-        enrichLocationNameInBackground(reqId, gpsLoc);
-        await weatherPromise;
-        globeModal.update(state.lang, state.location.id);
+        await applyDetectedLocation(gpsLoc, reqId);
       },
     });
   }
@@ -257,20 +326,26 @@ function bootstrap(): void {
     ++locationRequestId;
     cancelPendingGraceTimer();
     state.location = locationFromCity(city);
+    forecastPreviewHour = null;
+    savePersistedCityId(city.id);
+    replaceUrlState({ city: city.id });
     const cached = getCachedWeather(city.lat, city.lon);
     if (cached) {
       ++weatherRequestId;
       state.weather = cached;
+      state.weatherCached = false;
       if (cached.timeZone) {
         state.location.timeZone = cached.timeZone;
       }
       state.keyframes = getAnchoredKeyframes(cached.sunriseHour, cached.sunsetHour);
       state.weatherFailed = false;
+      savePersistedWeather(city.lat, city.lon, cached);
       markHudDirty();
       globeModal.update(state.lang, state.location.id);
       return;
     }
     state.weather = null;
+    state.weatherCached = false;
     state.weatherFailed = false;
     markHudDirty();
     await syncWeatherForCurrentLocation();
@@ -282,6 +357,8 @@ function bootstrap(): void {
       void selectCity(city);
     },
     onSelectMyLocation: () => {
+      savePersistedCityId(null);
+      replaceUrlState({ city: null });
       void selectMyLocation();
     },
     onClose: () => {
@@ -365,6 +442,7 @@ function bootstrap(): void {
     if (manualHintLabelEl) manualHintLabelEl.textContent = pack.manualHideHintLabel;
     if (manualRestoreBtn) manualRestoreBtn.textContent = pack.manualRestoreLabel;
     if (updateToastLabelEl) updateToastLabelEl.textContent = pack.appUpdatedToastLabel;
+    dataSourceEl?.setAttribute('title', pack.dataSourceLabel);
   };
   applyChromeLabels(state.lang);
 
@@ -376,6 +454,7 @@ function bootstrap(): void {
     } catch {
       // Ignore storage errors
     }
+    replaceUrlState({ lang: next });
     applyChromeLabels(state.lang);
     globeModal.update(state.lang, state.location.id);
     testPanel.update(state.lang, state.weatherOverride);
@@ -407,8 +486,7 @@ function bootstrap(): void {
   };
   syncChromeInert();
 
-  const panelIsOpen = () =>
-    testPanelEl ? !testPanelEl.classList.contains('hidden') : false;
+  const panelIsOpen = () => !testPanelEl.classList.contains('hidden');
 
   const focusInChrome = () => isChromeFocusTarget(document.activeElement);
 
@@ -643,13 +721,7 @@ function bootstrap(): void {
   const onLowLightSystemChange = () => {
     if (lowLightMode === 'auto') applyLowLight();
   };
-  if (typeof lowLightMq.addEventListener === 'function') {
-    lowLightMq.addEventListener('change', onLowLightSystemChange);
-    chromeCleanups.push(() => lowLightMq.removeEventListener('change', onLowLightSystemChange));
-  } else if (typeof lowLightMq.addListener === 'function') {
-    lowLightMq.addListener(onLowLightSystemChange);
-    chromeCleanups.push(() => lowLightMq.removeListener(onLowLightSystemChange));
-  }
+  chromeCleanups.push(subscribeMediaQuery(lowLightMq, onLowLightSystemChange));
   applyLowLight();
 
   // Motion: auto (follows OS prefers-reduced-motion) -> reduced -> full, persisted.
@@ -660,6 +732,9 @@ function bootstrap(): void {
     );
     document.documentElement.dataset.reducedMotion = String(effectiveReducedMotion);
     canvasEngine.setReducedMotion(effectiveReducedMotion);
+    if (qualityMonitor.setTier(effectiveReducedMotion ? 'low' : baseQualityTier)) {
+      canvasEngine.setQualityTier(qualityMonitor.tier);
+    }
     markHudDirty();
     if (motionToggleBtn) {
       motionToggleBtn.dataset.mode = motionMode;
@@ -860,7 +935,7 @@ function bootstrap(): void {
     // (real time, a tick preview, a test-panel time override, or a city
     // switch on the Globe map). In static/reduced-motion mode, snap directly
     // to avoid multi-frame interpolation and HUD churn.
-    const overrideHour = state.weatherOverride?.timeHour;
+    const overrideHour = state.weatherOverride?.timeHour ?? forecastPreviewHour ?? undefined;
     const previewActive = overrideHour !== undefined;
     const targetHourFloat = overrideHour ?? timeParts.hourFloat;
     let diff = targetHourFloat - displayHourFloat;
@@ -911,6 +986,9 @@ function bootstrap(): void {
 
     // Update Canvas
     if (!effectiveReducedMotion) {
+      if (!canvasEngine.failed && qualityMonitor.sample(rawDt)) {
+        canvasEngine.setQualityTier(qualityMonitor.tier);
+      }
       canvasEngine.render(rawDt, {
         hourFloat: displayHourFloat,
         sunriseHour: state.weather?.sunriseHour ?? 6.78,
@@ -922,7 +1000,6 @@ function bootstrap(): void {
           previewActive
             ? undefined
             : solarPos.azimuthDeg,
-        isDay: sky.isDay,
         condition: eff.condition,
         intensity: eff.intensity,
         cloudCover: eff.cloudCover,
@@ -949,13 +1026,19 @@ function bootstrap(): void {
         lang: state.lang,
         location: state.location,
         timeParts,
-        solarElevationDeg: solarElev,
         sky,
         weather:
           state.weatherOverride?.temperatureC !== undefined && state.weather
             ? { ...state.weather, temperatureC: state.weatherOverride.temperatureC }
             : state.weather,
         weatherFailed: state.weatherFailed,
+        weatherCached: state.weatherCached,
+        reducedMotion: effectiveReducedMotion,
+        upcomingHours: state.weather
+          ? sliceUpcomingHours(state.weather.hourly, now.getTime(), state.weather.utcOffsetSeconds, 24)
+          : [],
+        nowcast: computeNowcast(state.weather, now.getTime()),
+        selectedForecastHour: forecastPreviewHour,
         effectiveCondition: eff.condition,
         effectiveWindSpeedMs: eff.windSpeedMs,
         effectivePrecip: {
@@ -991,8 +1074,13 @@ function bootstrap(): void {
   });
   scheduler.start();
 
-  // Initial location detection & live weather fetch
-  void selectMyLocation();
+  // Initial location detection & live weather fetch (skip IP detection when a
+  // city was chosen via ?city= or persisted from the previous visit).
+  if (initialCity) {
+    void syncWeatherForCurrentLocation();
+  } else {
+    void selectMyLocation();
+  }
 
   // Auto-upgrade to precise GPS immediately when user grants permission (no page reload)
   watchGeolocationPermission(() => {
@@ -1006,19 +1094,15 @@ function bootstrap(): void {
     if (
       !state.location.isCurrentLocation ||
       state.location.source === 'gps' ||
-      preciseInFlight ||
-      !navigator.permissions?.query
+      preciseInFlight
     ) {
       return;
     }
-    navigator.permissions
-      .query({ name: 'geolocation' as PermissionName })
-      .then((status) => {
-        if (status.state === 'granted' && state.location.source !== 'gps' && !preciseInFlight) {
-          void selectMyLocation({ skipIpFallback: true });
-        }
-      })
-      .catch(() => {});
+    void queryGeolocationPermissionState().then((permState) => {
+      if (permState === 'granted' && state.location.source !== 'gps' && !preciseInFlight) {
+        void selectMyLocation({ skipIpFallback: true });
+      }
+    });
   };
   window.addEventListener('focus', onWindowFocus);
   chromeCleanups.push(() => window.removeEventListener('focus', onWindowFocus));

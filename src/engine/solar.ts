@@ -5,7 +5,6 @@ export interface LocalTimeParts {
   hourFloat: number;
   formattedHM: string;
   formattedS: string;
-  formattedDate: { ko: string; en: string };
   /** Editorial dashboard meta date, e.g. `2026. 12. 12 SAT`. */
   metaDate: string;
   tzAbbr: string;
@@ -15,7 +14,7 @@ export interface LocalTimeParts {
  * Standard/daylight abbreviations for the bundled city zones. Intl short zone
  * names vary by locale (en-GB gives GMT-4 for New York, en-US gives GMT+9 for
  * Seoul), so we keep explicit abbreviations and pick std/dst from the actual
- * offset gap between January and July for that IANA zone.
+ * UTC offset at the requested instant.
  */
 const TZ_ABBR_MAP: Record<string, { std: string; dst: string }> = {
   'Asia/Seoul': { std: 'KST', dst: 'KST' },
@@ -36,14 +35,12 @@ const TZ_ABBR_MAP: Record<string, { std: string; dst: string }> = {
 
 interface TzFormatters {
   time: Intl.DateTimeFormat;
-  dateKo: Intl.DateTimeFormat;
-  dateEn: Intl.DateTimeFormat;
   meta: Intl.DateTimeFormat;
-  offset: Intl.DateTimeFormat | null;
-  shortName: Intl.DateTimeFormat | null;
 }
 
 const tzAbbrCache = new Map<string, string>();
+const dstScheduleCache = new Map<string, DstSchedule>();
+const formatterCache = new Map<string, TzFormatters>();
 
 /** Offset in minutes for a zone at a given instant (via Intl longOffset). */
 function getZoneOffsetMinutes(timeZone: string, date: Date): number | null {
@@ -65,31 +62,109 @@ function getZoneOffsetMinutes(timeZone: string, date: Date): number | null {
   }
 }
 
+interface DstTransition {
+  /** UTC epoch ms of the first instant using `offset`. */
+  at: number;
+  offset: number;
+}
+
+interface DstSchedule {
+  initialOffset: number;
+  standardOffset: number;
+  transitions: DstTransition[];
+}
+
+const DAY_MS = 86_400_000;
+const SCAN_STEP_MS = 15 * DAY_MS;
+
+/**
+ * Resolve the exact DST transition instants for a zone in a UTC year. Sampling
+ * every 15 days (then binary-searching to the minute) keeps this to ~40 Intl
+ * offset lookups once per zone/year instead of one per second, and avoids the
+ * month-bucketed cache that mislabelled abbreviations on transition days.
+ */
+function getDstSchedule(timeZone: string, year: number): DstSchedule | null {
+  const key = `${timeZone}|${year}`;
+  const cached = dstScheduleCache.get(key);
+  if (cached) return cached;
+
+  const startMs = Date.UTC(year, 0, 1, 12);
+  const endMs = Date.UTC(year + 1, 0, 1, 12);
+  const initialOffset = getZoneOffsetMinutes(timeZone, new Date(startMs));
+  const julOffset = getZoneOffsetMinutes(timeZone, new Date(Date.UTC(year, 6, 15, 12)));
+  if (initialOffset === null || julOffset === null) return null;
+
+  const standardOffset = Math.min(initialOffset, julOffset);
+  const transitions: DstTransition[] = [];
+
+  if (initialOffset !== julOffset) {
+    let prevT = startMs;
+    let prevOffset = initialOffset;
+    for (let t = startMs + SCAN_STEP_MS; ; t += SCAN_STEP_MS) {
+      const clamped = Math.min(t, endMs);
+      const offset = getZoneOffsetMinutes(timeZone, new Date(clamped));
+      if (offset !== null && offset !== prevOffset) {
+        // Binary search the first minute carrying the new offset.
+        let lo = prevT;
+        let hi = clamped;
+        while (hi - lo > 60_000) {
+          const mid = Math.floor((lo + hi) / 2);
+          const midOffset = getZoneOffsetMinutes(timeZone, new Date(mid));
+          if (midOffset === prevOffset) lo = mid;
+          else hi = mid;
+        }
+        transitions.push({ at: hi, offset });
+        prevOffset = offset;
+      }
+      if (clamped >= endMs) break;
+      prevT = clamped;
+    }
+  }
+
+  const schedule: DstSchedule = { initialOffset, standardOffset, transitions };
+  if (dstScheduleCache.size > 128) dstScheduleCache.clear();
+  dstScheduleCache.set(key, schedule);
+  return schedule;
+}
+
 /**
  * Resolve the zone abbreviation for a zone at a given date, honouring DST.
  * For zones not in TZ_ABBR_MAP, falls back to the locale short name
  * (preferring en-GB letters like BST/CEST, else GMT±N).
  */
 export function getTzAbbreviation(timeZone: string, date: Date): string {
-  const monthKey = `${date.getUTCFullYear()}-${date.getUTCMonth()}`;
-  const cacheKey = `${timeZone}|${monthKey}`;
+  const entry = TZ_ABBR_MAP[timeZone];
+  if (entry && entry.std === entry.dst) return entry.std;
+
+  const t = date.getTime();
+  let schedule: DstSchedule | null = null;
+  let offset: number | null = null;
+  if (entry) {
+    schedule = getDstSchedule(timeZone, date.getUTCFullYear());
+    if (schedule) {
+      offset = schedule.initialOffset;
+      for (const transition of schedule.transitions) {
+        if (transition.at <= t) offset = transition.offset;
+        else break;
+      }
+    }
+  }
+
+  // Known zones depend only on the resolved offset; unknown zones cache per
+  // UTC hour so a transition day cannot serve a stale abbreviation.
+  const cacheKey = entry
+    ? `${timeZone}|${offset ?? 'std'}`
+    : `${timeZone}|${Math.floor(t / 3_600_000)}`;
   const cached = tzAbbrCache.get(cacheKey);
   if (cached !== undefined) return cached;
 
   let abbr = '';
-  const entry = TZ_ABBR_MAP[timeZone];
   if (entry) {
-    let useDst = false;
-    if (entry.std !== entry.dst) {
-      const year = date.getUTCFullYear();
-      const jan = getZoneOffsetMinutes(timeZone, new Date(Date.UTC(year, 0, 15, 12)));
-      const jul = getZoneOffsetMinutes(timeZone, new Date(Date.UTC(year, 6, 15, 12)));
-      const now = getZoneOffsetMinutes(timeZone, date);
-      if (jan !== null && jul !== null && now !== null) {
-        useDst = now > Math.min(jan, jul);
-      }
+    if (schedule && offset !== null) {
+      abbr = offset > schedule.standardOffset ? entry.dst : entry.std;
+    } else {
+      abbr = entry.std;
     }
-    abbr = useDst ? entry.dst : entry.std;
   } else {
     // Unknown zone: try en-GB short name, then en-US, else UTC offset text.
     for (const locale of ['en-GB', 'en-US']) {
@@ -111,17 +186,13 @@ export function getTzAbbreviation(timeZone: string, date: Date): string {
   }
 
   const result = abbr || 'UTC';
-  // Bound cache growth (zone × month pairs only; small in practice).
+  // Bound cache growth (zone × offset pairs; small in practice).
   if (tzAbbrCache.size > 512) tzAbbrCache.clear();
   tzAbbrCache.set(cacheKey, result);
   return result;
 }
 
 const WEEKDAY_SHORT_EN = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'] as const;
-
-// Intl.DateTimeFormat construction is expensive and this runs every animation
-// frame, so cache one formatter set per IANA time zone.
-const formatterCache = new Map<string, TzFormatters>();
 
 function getFormatters(timeZone: string): TzFormatters | null {
   const cached = formatterCache.get(timeZone);
@@ -134,21 +205,6 @@ function getFormatters(timeZone: string): TzFormatters | null {
         minute: '2-digit',
         second: '2-digit',
         hourCycle: 'h23',
-        timeZoneName: 'short',
-      }),
-      dateKo: new Intl.DateTimeFormat('ko-KR', {
-        timeZone,
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        weekday: 'long',
-      }),
-      dateEn: new Intl.DateTimeFormat('en-US', {
-        timeZone,
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
       }),
       meta: new Intl.DateTimeFormat('en-GB', {
         timeZone,
@@ -157,8 +213,6 @@ function getFormatters(timeZone: string): TzFormatters | null {
         month: '2-digit',
         day: '2-digit',
       }),
-      offset: null,
-      shortName: null,
     };
     formatterCache.set(timeZone, formatters);
     return formatters;
@@ -171,9 +225,6 @@ export function getLocalTimeParts(date: Date, timeZone: string): LocalTimeParts 
   let hour = date.getHours();
   let minute = date.getMinutes();
   let second = date.getSeconds();
-  let intlTzAbbr = '';
-  let dateKo = '';
-  let dateEn = '';
   let metaDate = '';
 
   const formatters = getFormatters(timeZone);
@@ -182,10 +233,7 @@ export function getLocalTimeParts(date: Date, timeZone: string): LocalTimeParts 
       if (part.type === 'hour') hour = Number(part.value) % 24;
       if (part.type === 'minute') minute = Number(part.value);
       if (part.type === 'second') second = Number(part.value);
-      if (part.type === 'timeZoneName' && part.value) intlTzAbbr = part.value;
     }
-    dateKo = formatters.dateKo.format(date);
-    dateEn = formatters.dateEn.format(date);
     let metaYear = '';
     let metaMonth = '';
     let metaDay = '';
@@ -199,14 +247,11 @@ export function getLocalTimeParts(date: Date, timeZone: string): LocalTimeParts 
     metaDate = `${metaYear}. ${metaMonth}. ${metaDay} ${metaWeekday.toUpperCase()}`;
   } else {
     // Fallback to local system clock/date if timezone string is invalid
-    dateKo = date.toLocaleDateString('ko-KR');
-    dateEn = date.toLocaleDateString('en-US');
     const pad = (n: number) => String(n).padStart(2, '0');
     metaDate = `${date.getFullYear()}. ${pad(date.getMonth() + 1)}. ${pad(date.getDate())} ${WEEKDAY_SHORT_EN[date.getDay()]}`;
   }
 
-  // Prefer the DST-aware abbreviation table; fall back to Intl's short name.
-  const tzAbbr = getTzAbbreviation(timeZone, date) || intlTzAbbr || '';
+  const tzAbbr = getTzAbbreviation(timeZone, date);
   const hourFloat = hour + minute / 60 + second / 3600;
   const formattedHM = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
   const formattedS = String(second).padStart(2, '0');
@@ -218,7 +263,6 @@ export function getLocalTimeParts(date: Date, timeZone: string): LocalTimeParts 
     hourFloat,
     formattedHM,
     formattedS,
-    formattedDate: { ko: dateKo, en: dateEn },
     metaDate,
     tzAbbr,
   };

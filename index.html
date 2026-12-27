@@ -64,7 +64,7 @@
     </noscript>
   </head>
   <body class="antialiased min-h-dvh overflow-x-hidden overflow-y-auto select-none" data-sky-tone="dark">
-    <!-- Layer 1-3: Fixed Fullscreen Sky, Interactive Weather Canvas & Cursor Light -->
+    <!-- Layer 1-3: Fixed Fullscreen Sky, Interactive Weather Canvas & Dim Layer -->
     <div class="fixed inset-0 z-0 pointer-events-none overflow-hidden" aria-hidden="true">
       <div id="sky-gradient" class="absolute inset-0"></div>
       <canvas id="sky-canvas" class="absolute inset-0 w-full h-full" aria-hidden="true"></canvas>
@@ -299,7 +299,7 @@
             <!-- Hourly forecast strip (Track B1): 24h, horizontally scrollable -->
             <section id="hud-forecast-region" class="hud-forecast-region hidden" aria-label="시간별 예보">
               <div class="hud-forecast-head">
-                <h2 class="hud-forecast-title">시간별 예보</h2>
+                <h2 id="hud-forecast-title" class="hud-forecast-title">시간별 예보</h2>
                 <span id="hud-forecast-hint" class="hud-forecast-hint"></span>
               </div>
               <div
@@ -394,7 +394,7 @@
               >
                 <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
               </svg>
-              <span class="lowlight-auto-badge" aria-hidden="true">A</span>
+              <span class="control-state-badge lowlight-auto-badge" aria-hidden="true">A</span>
               <span class="control-state-dot lowlight-on-dot" aria-hidden="true"></span>
             </button>
             <!-- Motion Mode Toggle (auto -> reduced -> full) -->
@@ -421,7 +421,7 @@
                 <line x1="10" x2="10" y1="9" y2="15"></line>
                 <line x1="14" x2="14" y1="9" y2="15"></line>
               </svg>
-              <span class="motion-auto-badge" aria-hidden="true">A</span>
+              <span class="control-state-badge motion-auto-badge" aria-hidden="true">A</span>
               <span class="control-state-dot motion-reduced-dot" aria-hidden="true"></span>
             </button>
             <!-- Auto-hide (idle) Toggle -->
@@ -589,7 +589,6 @@
     <button
       type="button"
       id="manual-restore-btn"
-      class="manual-restore-btn"
       hidden
     >
       UI 표시

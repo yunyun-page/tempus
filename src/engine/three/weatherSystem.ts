@@ -15,6 +15,7 @@ import {
 } from 'three';
 import type { SkyRenderState } from './skyRenderer';
 import type { WindFrame } from './windSystem';
+import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
 
 export interface PhenomenaLevels {
   hail: number;
@@ -22,7 +23,8 @@ export interface PhenomenaLevels {
   glass: number;
   frost: number;
 }
-import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
+
+const FOG_WHITE = new Color('#ffffff');
 
 /**
  * GPU weather layer: wind-slanted rain streaks and depth-sorted snow are
@@ -407,9 +409,6 @@ interface BoltPoint {
 }
 
 export class WeatherSystem {
-  /** Current sheet-lightning envelope (0..~1.4), shared into sky/cloud shaders. */
-  public flashIntensity = 0;
-
   private rain: Points;
   private rainMaterial: ShaderMaterial;
   private snow: Points;
@@ -855,7 +854,7 @@ export class WeatherSystem {
       this.fogMaterial.uniforms.uFogClock.value = wind.fogClock;
       const palette1 = this.shared.uPalette1?.value as Color | undefined;
       const fogColor = this.fogMaterial.uniforms.uColor.value as Color;
-      if (palette1) fogColor.copy(palette1).lerp(new Color('#ffffff'), 0.35);
+      if (palette1) fogColor.copy(palette1).lerp(FOG_WHITE, 0.35);
     }
 
     this.dust.visible = phenom.dust > 0.02;
@@ -875,12 +874,12 @@ export class WeatherSystem {
     }
 
     this.flashAge += dt;
-    this.flashIntensity = this.envelope(this.flashAge);
+    const flashIntensity = this.envelope(this.flashAge);
     if (this.shared.uFlash) {
-      this.shared.uFlash.value = this.flashIntensity * 0.85;
+      this.shared.uFlash.value = flashIntensity * 0.85;
     }
-    this.boltMaterial.opacity = Math.min(1, this.flashIntensity * 1.15);
-    if (this.flashIntensity < 0.02) {
+    this.boltMaterial.opacity = Math.min(1, flashIntensity * 1.15);
+    if (flashIntensity < 0.02) {
       this.bolt.visible = false;
     }
   }
