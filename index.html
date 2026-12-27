@@ -48,7 +48,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@200;300;400;500&display=swap"
       rel="stylesheet"
       media="print"
       data-async-font-stylesheet
@@ -61,7 +61,7 @@
         crossorigin="anonymous"
       />
       <link
-        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
+        href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@200;300;400;500&display=swap"
         rel="stylesheet"
       />
     </noscript>
@@ -280,31 +280,34 @@
               <p id="hud-meta-line" class="hud-meta-line">2026. 12. 12 SAT · 심야</p>
               <span
                 id="hud-test-badge"
-                class="hidden text-[10px] font-semibold tracking-wider uppercase test-badge"
+                class="hidden inline-flex items-center gap-1.5 text-[10px] font-medium font-mono tracking-[0.16em] uppercase test-badge"
               >
-                TEST
+                <span class="test-badge-mark" aria-hidden="true"></span>
+                SIM
               </span>
             </div>
 
-            <div class="mt-2.5 flex items-baseline gap-2.5 sm:gap-3.5 tabular-nums">
+            <div class="mt-2.5 flex items-end gap-3 sm:gap-4 tabular-nums">
               <h1
                 id="hud-clock-hm"
-                class="font-mono text-[clamp(3.6rem,11vw,6.8rem)] font-medium tracking-[-0.04em] leading-none ui-ink tabular-nums"
+                class="font-mono font-extralight tracking-[-0.055em] leading-[0.92] ui-ink tabular-nums hud-clock-display"
               >
                 00:00
               </h1>
-              <span
-                id="hud-clock-s"
-                class="font-mono text-xl sm:text-3xl font-normal ui-ink-muted tabular-nums"
-              >
-                00
-              </span>
-              <span
-                id="hud-clock-tz"
-                class="font-mono text-xs sm:text-sm uppercase tracking-[0.12em] ui-ink-muted ml-1"
-              >
-                KST
-              </span>
+              <div class="flex flex-col gap-1 pb-1 sm:pb-2">
+                <span
+                  id="hud-clock-s"
+                  class="font-mono text-base sm:text-xl font-light ui-ink-muted tabular-nums leading-none"
+                >
+                  00
+                </span>
+                <span
+                  id="hud-clock-tz"
+                  class="font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.16em] ui-ink-muted leading-none"
+                >
+                  KST
+                </span>
+              </div>
             </div>
 
             <div class="hud-divider" aria-hidden="true"></div>
@@ -594,9 +597,9 @@
         <!-- Collapsible Weather Effect Test Tool Panel (12px above the trigger) -->
         <div
           id="weather-test-panel"
-          class="weather-test-panel hidden absolute right-4 sm:right-7 z-40 w-[min(340px,calc(100vw-2rem))] p-4"
+          class="weather-test-panel hidden absolute right-4 sm:right-7 z-40 w-[min(380px,calc(100vw-2rem))]"
           role="region"
-          aria-label="기상 효과 테스트 도구"
+          aria-label="대기 시뮬레이션 계기판"
         ></div>
       </footer>
     </div>

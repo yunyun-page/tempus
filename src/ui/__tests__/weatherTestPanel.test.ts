@@ -376,7 +376,7 @@ describe('WeatherTestPanel', () => {
       expect(timeSlider.getAttribute('aria-label')).toBe(I18N[lang].timeSectionLabel);
       expect(cloudSlider.getAttribute('aria-label')).toBe(I18N[lang].cloudSectionLabel);
       expect(tempSlider.getAttribute('aria-label')).toBe(I18N[lang].tempSectionLabel);
-      expect(strikeBtn.textContent).toBe(`⚡ ${I18N[lang].testStrikeBtn}`);
+      expect(strikeBtn.textContent).toBe(I18N[lang].testStrikeBtn);
     };
 
     expectLegends('ko');
