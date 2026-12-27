@@ -331,13 +331,14 @@ describe('Globe modal background frame pausing', () => {
     };
 
     // Frame 1 (modal closed): renders sky and updates HUD + brand logo
-    stepFrame(16);
+    // (calm clear sky is paced to 30fps, so frames are 34ms apart)
+    stepFrame(1000);
     expect(renderSpy).toHaveBeenCalledTimes(1);
     expect(hudUpdateSpy).toHaveBeenCalledTimes(1);
     expect(logoUpdateSpy).toHaveBeenCalledTimes(1);
 
     // Frame 2 (same second, modal closed): renders sky again, skips redundant HUD update
-    stepFrame(32);
+    stepFrame(1034);
     expect(renderSpy).toHaveBeenCalledTimes(2);
     expect(hudUpdateSpy).toHaveBeenCalledTimes(1);
     expect(logoUpdateSpy).toHaveBeenCalledTimes(1);
@@ -348,33 +349,29 @@ describe('Globe modal background frame pausing', () => {
       expect(elements['globe-modal'].classList.contains('hidden')).toBe(false);
     });
 
-    // Advance wall clock by 2 seconds while modal is open and tick multiple RAF frames
+    // Opening pauses the scheduler: no pending rAF and no background work.
+    expect(pendingRaf).toBeNull();
     vi.setSystemTime(new Date('2026-06-15T12:00:02.000Z'));
-    stepFrame(1000);
-    stepFrame(2000);
-    stepFrame(2016);
-
-    // Background rendering and HUD/logo updates must be paused while modal is open
     expect(renderSpy).toHaveBeenCalledTimes(2);
     expect(hudUpdateSpy).toHaveBeenCalledTimes(1);
     expect(logoUpdateSpy).toHaveBeenCalledTimes(1);
-    // Loop remains scheduled so it resumes immediately on close
-    expect(pendingRaf).not.toBeNull();
 
     // Reset wall clock back to the exact same second as lastHudSec to prove hudDirty forces refresh
     vi.setSystemTime(new Date('2026-06-15T12:00:00.500Z'));
 
-    // Close Globe modal via close button
+    // Close Globe modal via close button: resuming runs an immediate refresh tick.
     const closeBtn = elements['globe-modal'].querySelector('#globe-close-btn')!;
     expect(closeBtn).not.toBeNull();
     closeBtn.dispatch('click');
     expect(elements['globe-modal'].classList.contains('hidden')).toBe(true);
-
-    // First frame after close immediately resumes rendering AND forces HUD + logo refresh
-    stepFrame(2032);
     expect(renderSpy).toHaveBeenCalledTimes(3);
     expect(hudUpdateSpy).toHaveBeenCalledTimes(2);
     expect(logoUpdateSpy).toHaveBeenCalledTimes(2);
+    expect(pendingRaf).not.toBeNull();
+
+    // Next rAF frame continues the loop.
+    stepFrame(2068);
+    expect(renderSpy).toHaveBeenCalledTimes(4);
 
     // Verify pagehide stops scheduling RAF even while modal is open
     elements['globe-trigger-btn'].dispatch('click');

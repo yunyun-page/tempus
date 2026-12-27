@@ -409,6 +409,82 @@ describe('createFrameScheduler', () => {
     scheduler.dispose();
   });
 
+  it('paces rAF ticks to getTargetFps on high-refresh displays', () => {
+    for (const [targetFps, expectedMin, expectedMax] of [
+      [60, 58, 61],
+      [30, 29, 31],
+    ] as const) {
+      let perfTime = 0;
+      const raf = createFakeRafHarness(() => perfTime);
+      const visibility = createFakeVisibilityTarget();
+      let ticks = 0;
+
+      const scheduler = createFrameScheduler({
+        onTick: () => {
+          ticks += 1;
+        },
+        isStaticMode: () => false,
+        isHidden: () => false,
+        getTargetFps: () => targetFps,
+        requestAnimationFrame: raf.requestAnimationFrame,
+        cancelAnimationFrame: raf.cancelAnimationFrame,
+        perfNow: () => perfTime,
+        visibilityTarget: visibility,
+      });
+
+      scheduler.start();
+      for (let i = 0; i < 120; i += 1) {
+        perfTime += 1000 / 120;
+        raf.flushNext(perfTime);
+      }
+
+      expect(ticks).toBeGreaterThanOrEqual(expectedMin);
+      expect(ticks).toBeLessThanOrEqual(expectedMax);
+      scheduler.dispose();
+    }
+  });
+
+  it('setPaused(true) cancels scheduled rAF, skips ticks while paused, and setPaused(false) resumes with an immediate tick', () => {
+    let perfTime = 0;
+    const raf = createFakeRafHarness(() => perfTime);
+    const visibility = createFakeVisibilityTarget();
+    let ticks = 0;
+
+    const scheduler = createFrameScheduler({
+      onTick: () => {
+        ticks += 1;
+      },
+      isStaticMode: () => false,
+      isHidden: () => false,
+      requestAnimationFrame: raf.requestAnimationFrame,
+      cancelAnimationFrame: raf.cancelAnimationFrame,
+      perfNow: () => perfTime,
+      visibilityTarget: visibility,
+    });
+
+    scheduler.start();
+    expect(raf.getPendingCount()).toBe(1);
+
+    scheduler.setPaused(true);
+    expect(scheduler.active).toBe(false);
+    expect(raf.getPendingCount()).toBe(0);
+
+    scheduler.requestUpdate();
+    expect(raf.getPendingCount()).toBe(0);
+    scheduler.handleVisibilityChange();
+    expect(ticks).toBe(0);
+
+    scheduler.setPaused(false);
+    expect(ticks).toBe(1);
+    expect(raf.getPendingCount()).toBe(1);
+
+    perfTime += 16;
+    raf.flushNext(perfTime);
+    expect(ticks).toBe(2);
+
+    scheduler.dispose();
+  });
+
   it('removes visibilitychange listener, cancels pending handles, and ignores late callbacks on dispose()', () => {
     let perfTime = 0;
     const raf = createFakeRafHarness(() => perfTime);

@@ -371,6 +371,7 @@ function bootstrap(): void {
             },
             onClose: () => {
               markHudDirty();
+              scheduler?.setPaused(false);
               scheduleIdle();
             },
           });
@@ -421,11 +422,14 @@ function bootstrap(): void {
       return;
     }
     testPanel?.toggle(false);
+    scheduler?.setPaused(true);
     void ensureGlobeModal()
       .then((modal) => {
         modal.open(state.lang, state.location.id);
       })
-      .catch(() => {});
+      .catch(() => {
+        scheduler?.setPaused(false);
+      });
   });
 
   const onTestToggleFirstClick = () => {
@@ -1122,6 +1126,20 @@ function bootstrap(): void {
   scheduler = createFrameScheduler({
     onTick: frame,
     isStaticMode: () => effectiveReducedMotion || canvasEngine.failed,
+    getTargetFps: () => {
+      const eff = getEffectiveWeather();
+      if (
+        eff.condition === 'rain' ||
+        eff.condition === 'thunderstorm' ||
+        eff.condition === 'snow' ||
+        state.weatherOverride !== null ||
+        forecastPreviewHour !== null ||
+        wasTransitioning
+      ) {
+        return 60;
+      }
+      return 30;
+    },
   });
   scheduler.start();
 

@@ -6,6 +6,8 @@ export interface VisibilityEventTarget {
 export interface FrameSchedulerOptions {
   onTick: (rawDt: number, ts: number) => void;
   isStaticMode: () => boolean;
+  /** Target frame rate for rAF mode (e.g. 60 active, 30 calm). */
+  getTargetFps?: () => number;
   isHidden?: () => boolean;
   maxDt?: number;
   requestAnimationFrame?: (cb: FrameRequestCallback) => number;
@@ -22,6 +24,7 @@ export interface FrameScheduler {
   readonly disposed: boolean;
   start: () => void;
   requestUpdate: () => void;
+  setPaused: (paused: boolean) => void;
   handleVisibilityChange: () => void;
   dispose: () => void;
 }
@@ -47,6 +50,7 @@ export function createFrameScheduler(options: FrameSchedulerOptions): FrameSched
   const perfNow =
     options.perfNow ??
     (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
+  const getTargetFps = options.getTargetFps ?? (() => 60);
   const visibilityTarget =
     options.visibilityTarget === undefined
       ? typeof document !== 'undefined'
@@ -56,6 +60,7 @@ export function createFrameScheduler(options: FrameSchedulerOptions): FrameSched
 
   let started = false;
   let disposed = false;
+  let paused = false;
   let inTick = false;
   let wasHidden = false;
   let lastTs = 0;
@@ -83,7 +88,7 @@ export function createFrameScheduler(options: FrameSchedulerOptions): FrameSched
   };
 
   const scheduleNext = () => {
-    if (disposed || !started) return;
+    if (disposed || !started || paused) return;
     if (isHidden()) {
       wasHidden = true;
       cancelPending();
@@ -111,13 +116,20 @@ export function createFrameScheduler(options: FrameSchedulerOptions): FrameSched
           wasHidden = true;
           return;
         }
+        // Pace ticks to the requested FPS on high-refresh displays: skip
+        // frames that arrive before the target interval has elapsed.
+        const minIntervalMs = 1000 / Math.max(1, getTargetFps());
+        if (lastTs > 0 && ts - lastTs < minIntervalMs * 0.8) {
+          scheduleNext();
+          return;
+        }
         runTick(ts);
       });
     }
   };
 
   const runTick = (ts: number) => {
-    if (disposed || isHidden()) return;
+    if (disposed || paused || isHidden()) return;
     const rawDt = Math.min(maxDt, Math.max(0, (ts - lastTs) / 1000));
     lastTs = ts;
     inTick = true;
@@ -138,6 +150,10 @@ export function createFrameScheduler(options: FrameSchedulerOptions): FrameSched
       cancelPending();
       return;
     }
+    if (paused) {
+      wasHidden = false;
+      return;
+    }
     if (wasHidden || (rafId === null && timeoutId === null)) {
       wasHidden = false;
       cancelPending();
@@ -151,6 +167,8 @@ export function createFrameScheduler(options: FrameSchedulerOptions): FrameSched
     started = true;
     visibilityTarget?.addEventListener('visibilitychange', handleVisibilityChange);
     lastTs = perfNow();
+
+    if (paused) return;
 
     if (isHidden()) {
       wasHidden = true;
@@ -166,7 +184,7 @@ export function createFrameScheduler(options: FrameSchedulerOptions): FrameSched
   };
 
   const requestUpdate = () => {
-    if (disposed || !started || inTick || isHidden()) return;
+    if (disposed || !started || inTick || paused || isHidden()) return;
     if (options.isStaticMode()) {
       cancelPending();
       runTick(perfNow());
@@ -176,6 +194,19 @@ export function createFrameScheduler(options: FrameSchedulerOptions): FrameSched
       cancelPending();
       scheduleNext();
     }
+  };
+
+  const setPaused = (next: boolean) => {
+    if (disposed || paused === next) return;
+    paused = next;
+    if (paused) {
+      cancelPending();
+      return;
+    }
+    if (!started || isHidden()) return;
+    cancelPending();
+    lastTs = perfNow();
+    runTick(lastTs);
   };
 
   const dispose = () => {
@@ -196,6 +227,7 @@ export function createFrameScheduler(options: FrameSchedulerOptions): FrameSched
     },
     start,
     requestUpdate,
+    setPaused,
     handleVisibilityChange,
     dispose,
   };
