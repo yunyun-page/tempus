@@ -16,7 +16,6 @@ import {
   runLocationDetection,
   sliceUpcomingHours,
   watchGeolocationPermission,
-  WEATHER_CACHE_TTL_MS,
   type LocationInfo,
   type WeatherSnapshot,
 } from './engine/weatherService';
@@ -30,10 +29,10 @@ import {
   savePersistedWeather,
 } from './engine/statePersistence';
 import { SkyCanvasEngine } from './engine/skyCanvas';
-import { GlobeModal } from './ui/globeModal';
+import type { GlobeModal } from './ui/globeModal';
 import { DynamicBrandLogo } from './ui/dynamicLogo';
 import { HudController } from './ui/hud';
-import { WeatherTestPanel, type WeatherOverride } from './ui/weatherTestPanel';
+import type { WeatherTestPanel, WeatherOverride } from './ui/weatherTestPanel';
 import { I18N, type Lang } from './ui/i18n';
 import { isChromeFocusTarget, syncChromeInertState } from './ui/chromeVisibility';
 import { announceStatus } from './ui/liveRegion';
@@ -58,7 +57,7 @@ const STORAGE_AUTOHIDE_KEY = 'tempus_autohide_v1';
 const STORAGE_LOW_LIGHT_KEY = 'tempus_lowlight_v1';
 
 type LowLightMode = 'auto' | 'on' | 'off';
-const WEATHER_REFRESH_MS = WEATHER_CACHE_TTL_MS;
+const WEATHER_REFRESH_MS = 15 * 60 * 1000;
 
 interface AppState {
   lang: Lang;
@@ -268,7 +267,7 @@ function bootstrap(): void {
   function enrichLocationNameInBackground(reqId: number, targetLocation: LocationInfo): void {
     if (targetLocation.source === 'default') return;
 
-    void reverseGeocode(targetLocation.lat, targetLocation.lon).then((geo) => {
+    void reverseGeocode(targetLocation.lat, targetLocation.lon, state.lang).then((geo) => {
       if (!geo) return;
       if (reqId !== locationRequestId) return;
       if (state.location !== targetLocation) return;
@@ -288,7 +287,7 @@ function bootstrap(): void {
     const weatherPromise = syncWeatherForCurrentLocation();
     enrichLocationNameInBackground(reqId, nextLocation);
     await weatherPromise;
-    globeModal.update(state.lang, state.location.id);
+    globeModal?.update(state.lang, state.location.id);
   }
 
   async function selectMyLocation(options?: { skipIpFallback?: boolean }): Promise<void> {
@@ -341,7 +340,7 @@ function bootstrap(): void {
       state.weatherFailed = false;
       savePersistedWeather(city.lat, city.lon, cached);
       markHudDirty();
-      globeModal.update(state.lang, state.location.id);
+      globeModal?.update(state.lang, state.location.id);
       return;
     }
     state.weather = null;
@@ -349,46 +348,95 @@ function bootstrap(): void {
     state.weatherFailed = false;
     markHudDirty();
     await syncWeatherForCurrentLocation();
-    globeModal.update(state.lang, state.location.id);
+    globeModal?.update(state.lang, state.location.id);
   }
 
-  const globeModal = new GlobeModal(globeModalEl, {
-    onSelectCity: (city) => {
-      void selectCity(city);
-    },
-    onSelectMyLocation: () => {
-      savePersistedCityId(null);
-      replaceUrlState({ city: null });
-      void selectMyLocation();
-    },
-    onClose: () => {
-      markHudDirty();
-      scheduleIdle();
-    },
-  });
+  // Globe modal and weather test panel are interaction-only; keep them out of
+  // the initial bundle and load them on first use.
+  let globeModal: GlobeModal | null = null;
+  let globeModalPromise: Promise<GlobeModal> | null = null;
+  const ensureGlobeModal = (): Promise<GlobeModal> => {
+    if (globeModal) return Promise.resolve(globeModal);
+    if (!globeModalPromise) {
+      globeModalPromise = import('./ui/globeModal')
+        .then(({ GlobeModal }) => {
+          globeModal = new GlobeModal(globeModalEl, {
+            onSelectCity: (city) => {
+              void selectCity(city);
+            },
+            onSelectMyLocation: () => {
+              savePersistedCityId(null);
+              replaceUrlState({ city: null });
+              void selectMyLocation();
+            },
+            onClose: () => {
+              markHudDirty();
+              scheduleIdle();
+            },
+          });
+          return globeModal;
+        })
+        .catch((err) => {
+          globeModalPromise = null;
+          throw err;
+        });
+    }
+    return globeModalPromise;
+  };
 
-  const testPanel = new WeatherTestPanel(testPanelEl, testToggleBtn, {
-    onChangeOverride: (override) => {
-      state.weatherOverride = override;
-      markHudDirty();
-    },
-    onTriggerLightning: () => {
-      if (!effectiveReducedMotion) {
-        canvasEngine.triggerLightning();
-      }
-    },
-  });
-  testPanel.update(state.lang, state.weatherOverride);
+  let testPanel: WeatherTestPanel | null = null;
+  let testPanelPromise: Promise<WeatherTestPanel> | null = null;
+  const ensureTestPanel = (): Promise<WeatherTestPanel> => {
+    if (testPanel) return Promise.resolve(testPanel);
+    if (!testPanelPromise) {
+      testPanelPromise = import('./ui/weatherTestPanel')
+        .then(({ WeatherTestPanel }) => {
+          const panel = new WeatherTestPanel(testPanelEl, testToggleBtn, {
+            onChangeOverride: (override) => {
+              state.weatherOverride = override;
+              markHudDirty();
+            },
+            onTriggerLightning: () => {
+              if (!effectiveReducedMotion) {
+                canvasEngine.triggerLightning();
+              }
+            },
+          });
+          testPanel = panel;
+          panel.update(state.lang, state.weatherOverride);
+          return panel;
+        })
+        .catch((err) => {
+          testPanelPromise = null;
+          throw err;
+        });
+    }
+    return testPanelPromise;
+  };
 
   // UI Event Bindings
   globeTriggerBtn.addEventListener('click', () => {
-    if (globeModal.openState) {
+    if (globeModal?.openState) {
       globeModal.close();
-    } else {
-      testPanel.toggle(false);
-      globeModal.open(state.lang, state.location.id);
+      return;
     }
+    testPanel?.toggle(false);
+    void ensureGlobeModal()
+      .then((modal) => {
+        modal.open(state.lang, state.location.id);
+      })
+      .catch(() => {});
   });
+
+  const onTestToggleFirstClick = () => {
+    testToggleBtn.removeEventListener('click', onTestToggleFirstClick);
+    void ensureTestPanel()
+      .then((panel) => {
+        panel.toggle();
+      })
+      .catch(() => {});
+  };
+  testToggleBtn.addEventListener('click', onTestToggleFirstClick);
 
   const IDLE_HIDE_MS = 5000;
   const IDLE_HIDE_SECONDS = IDLE_HIDE_MS / 1000;
@@ -456,8 +504,11 @@ function bootstrap(): void {
     }
     replaceUrlState({ lang: next });
     applyChromeLabels(state.lang);
-    globeModal.update(state.lang, state.location.id);
-    testPanel.update(state.lang, state.weatherOverride);
+    globeModal?.update(state.lang, state.location.id);
+    testPanel?.update(state.lang, state.weatherOverride);
+    if (state.location.source !== 'default') {
+      enrichLocationNameInBackground(locationRequestId, state.location);
+    }
     markHudDirty();
   };
 
@@ -507,7 +558,7 @@ function bootstrap(): void {
     isManualHidden: () => manualHidden,
     isPanelOpen: panelIsOpen,
     // #5: suspend idle hiding while the globe modal is open or focus is inside chrome.
-    isSuspended: () => globeModal.openState || focusInChrome(),
+    isSuspended: () => Boolean(globeModal?.openState) || focusInChrome(),
     onIdleHiddenChange: (hidden) => {
       document.body.dataset.idleHidden = String(hidden);
       syncChromeInert();
@@ -585,7 +636,7 @@ function bootstrap(): void {
     clearIdleTimers();
     if (next) {
       idleAutoHide.resetIdleHidden();
-      testPanel.toggle(false);
+      testPanel?.toggle(false);
       syncChromeInert();
       if (wasKeyboardFocused && manualRestoreBtn) {
         manualRestoreBtn.focus({ preventScroll: true });
@@ -627,7 +678,7 @@ function bootstrap(): void {
     ) {
       return;
     }
-    if (globeModal.openState) return;
+    if (globeModal?.openState) return;
     setManualHidden(!manualHidden);
   };
   window.addEventListener('dblclick', onDblClick);
@@ -907,12 +958,12 @@ function bootstrap(): void {
     if (typeof target?.closest === 'function' && target.closest('input, textarea, [contenteditable]')) {
       return;
     }
-    if (globeModal.openState) {
+    if (globeModal?.openState) {
       globeModal.close();
       return;
     }
     if (panelIsOpen()) {
-      testPanel.toggle(false);
+      testPanel?.toggle(false);
       return;
     }
     if (manualHidden) {
@@ -927,7 +978,7 @@ function bootstrap(): void {
   let wasTransitioning = false;
 
   const frame = (rawDt: number) => {
-    if (globeModal.openState) return;
+    if (globeModal?.openState) return;
     const now = new Date();
     const timeParts = frameCache.getLocalTimeParts(now, state.location.timeZone);
 

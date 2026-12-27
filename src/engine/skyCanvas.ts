@@ -57,11 +57,14 @@ export class SkyCanvasEngine {
 
   private static hasWebGL(): boolean {
     try {
+      if (!window.WebGLRenderingContext) return false;
       const probe = document.createElement('canvas');
-      return Boolean(
-        window.WebGLRenderingContext &&
-          (probe.getContext('webgl2') || probe.getContext('webgl')),
-      );
+      const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+      if (!gl) return false;
+      // Release the probe context immediately so it does not occupy one of
+      // the browser's limited WebGL context slots.
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return true;
     } catch {
       return false;
     }

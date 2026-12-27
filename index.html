@@ -34,6 +34,9 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/tempus-logo.png" />
     <link rel="preconnect" href="https://cdn.jsdelivr.net/" crossorigin />
+    <link rel="preconnect" href="https://api.open-meteo.com" crossorigin />
+    <link rel="preconnect" href="https://api.bigdatacloud.net" crossorigin />
+    <link rel="preconnect" href="https://get.geojs.io" crossorigin />
     <link
       rel="stylesheet"
       href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@5c41199ea0024a9e0b2cb31735265056e5472d76/dist/web/variable/pretendardvariable-dynamic-subset.css"
@@ -158,14 +161,36 @@
                 class="inline-flex shrink-0 w-7 h-7 sm:w-8 sm:h-8"
                 aria-hidden="true"
               >
-                <img
-                  src="/logo-ring.svg"
-                  alt=""
-                  width="32"
-                  height="32"
-                  draggable="false"
+                <!-- Initial static ring; DynamicBrandLogo swaps it on each
+                     minute/condition change without an extra image request. -->
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 64 64"
                   class="block w-7 h-7 sm:w-8 sm:h-8"
-                />
+                  aria-hidden="true"
+                  focusable="false"
+                  draggable="false"
+                >
+                  <defs>
+                    <linearGradient id="tempus-ring-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#93C5FD" />
+                      <stop offset="100%" stop-color="#E2E8F0" />
+                    </linearGradient>
+                  </defs>
+                  <circle cx="32" cy="32" r="19" fill="none" stroke="rgba(255, 255, 255, 0.12)" stroke-width="9" />
+                  <circle
+                    cx="32"
+                    cy="32"
+                    r="19"
+                    fill="none"
+                    stroke="url(#tempus-ring-gradient)"
+                    stroke-width="9"
+                    stroke-linecap="round"
+                    stroke-dasharray="119.38"
+                    stroke-dashoffset="0.00"
+                    transform="rotate(-90 32 32)"
+                  />
+                </svg>
               </span>
               <span class="ui-ink font-semibold text-base sm:text-lg tracking-[0.14em] uppercase">
                 Tempus

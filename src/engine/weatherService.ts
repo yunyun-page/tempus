@@ -20,8 +20,12 @@ export interface WmoMapping {
 
 export const WEATHER_CACHE_TTL_MS = 10 * 60 * 1000;
 export const WEATHER_CACHE_MAX_ENTRIES = 32;
+export const WEATHER_CACHE_GRID_DEG = 0.02;
 export const GEOLOCATION_MAX_AGE_MS = 5 * 60 * 1000;
 export const GPS_GRACE_WINDOW_MS = 1_500;
+export const REVERSE_GEOCODE_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const REVERSE_GEOCODE_CACHE_MAX_ENTRIES = 16;
+const REVERSE_GEOCODE_STORAGE_KEY = 'tempus_geocode_v1';
 
 interface CachedWeatherEntry {
   snapshot: WeatherSnapshot;
@@ -44,7 +48,9 @@ function isValidCoordinates(lat: number, lon: number): boolean {
 }
 
 function weatherCacheKey(lat: number, lon: number): string {
-  return `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  const quantize = (value: number) =>
+    (Math.round(value / WEATHER_CACHE_GRID_DEG) * WEATHER_CACHE_GRID_DEG).toFixed(4);
+  return `${quantize(lat)},${quantize(lon)}`;
 }
 
 export function getCachedWeather(lat: number, lon: number): WeatherSnapshot | null {
@@ -353,9 +359,111 @@ export interface ReverseGeocodeResult {
   country: { ko: string; en: string };
 }
 
+export type ReverseGeocodeLang = 'ko' | 'en';
+
+interface ReverseGeocodeCacheEntry {
+  name: string;
+  country: string;
+  cachedAt: number;
+}
+
+const reverseGeocodeCache = new Map<string, ReverseGeocodeCacheEntry>();
+let reverseGeocodeStorageHydrated = false;
+
+function loadReverseGeocodeStorage(): void {
+  if (reverseGeocodeStorageHydrated) return;
+  reverseGeocodeStorageHydrated = true;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const raw = localStorage.getItem(REVERSE_GEOCODE_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== 'object') return;
+    const now = Date.now();
+    for (const [key, value] of Object.entries(parsed)) {
+      if (reverseGeocodeCache.size >= REVERSE_GEOCODE_CACHE_MAX_ENTRIES) break;
+      if (!value || typeof value !== 'object') continue;
+      const entry = value as { name?: unknown; country?: unknown; cachedAt?: unknown };
+      if (typeof entry.name !== 'string' || typeof entry.country !== 'string') continue;
+      if (typeof entry.cachedAt !== 'number') continue;
+      if (now - entry.cachedAt >= REVERSE_GEOCODE_CACHE_TTL_MS) continue;
+      reverseGeocodeCache.set(key, {
+        name: entry.name,
+        country: entry.country,
+        cachedAt: entry.cachedAt,
+      });
+    }
+  } catch {
+    // Corrupt or unavailable storage is non-fatal.
+  }
+}
+
+function persistReverseGeocodeCache(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const payload: Record<string, ReverseGeocodeCacheEntry> = {};
+    for (const [key, entry] of reverseGeocodeCache) {
+      payload[key] = entry;
+    }
+    localStorage.setItem(REVERSE_GEOCODE_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Quota or storage errors are non-fatal.
+  }
+}
+
+function getCachedReverseGeocode(key: string): ReverseGeocodeCacheEntry | null {
+  loadReverseGeocodeStorage();
+  const entry = reverseGeocodeCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.cachedAt >= REVERSE_GEOCODE_CACHE_TTL_MS) {
+    reverseGeocodeCache.delete(key);
+    return null;
+  }
+  reverseGeocodeCache.delete(key);
+  reverseGeocodeCache.set(key, entry);
+  return entry;
+}
+
+function setCachedReverseGeocode(key: string, name: string, country: string): void {
+  loadReverseGeocodeStorage();
+  if (reverseGeocodeCache.has(key)) {
+    reverseGeocodeCache.delete(key);
+  } else if (reverseGeocodeCache.size >= REVERSE_GEOCODE_CACHE_MAX_ENTRIES) {
+    const oldestKey = reverseGeocodeCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      reverseGeocodeCache.delete(oldestKey);
+    }
+  }
+  reverseGeocodeCache.set(key, { name, country, cachedAt: Date.now() });
+  persistReverseGeocodeCache();
+}
+
+export function clearReverseGeocodeCache(): void {
+  reverseGeocodeCache.clear();
+  reverseGeocodeStorageHydrated = false;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(REVERSE_GEOCODE_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+function resolveReverseGeocodeLang(lang?: ReverseGeocodeLang): ReverseGeocodeLang {
+  if (lang === 'ko' || lang === 'en') return lang;
+  try {
+    const nav = typeof navigator !== 'undefined' ? navigator.language || '' : '';
+    return nav.toLowerCase().startsWith('ko') ? 'ko' : 'en';
+  } catch {
+    return 'en';
+  }
+}
+
 export async function reverseGeocode(
   lat: number,
   lon: number,
+  lang?: ReverseGeocodeLang,
 ): Promise<ReverseGeocodeResult | null> {
   if (
     !Number.isFinite(lat) ||
@@ -367,43 +475,34 @@ export async function reverseGeocode(
   ) {
     return null;
   }
-  const encodedLat = encodeURIComponent(lat.toFixed(6));
-  const encodedLon = encodeURIComponent(lon.toFixed(6));
+  const resolvedLang = resolveReverseGeocodeLang(lang);
+  const latKey = lat.toFixed(3);
+  const lonKey = lon.toFixed(3);
+  const cacheKey = `${latKey},${lonKey},${resolvedLang}`;
+
+  const cached = getCachedReverseGeocode(cacheKey);
+  if (cached) {
+    return {
+      name: { ko: cached.name, en: cached.name },
+      country: { ko: cached.country, en: cached.country },
+    };
+  }
+
   try {
-    const [koRes, enRes] = await Promise.all([
-      fetchWithTimeout(
-        `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodedLat}&longitude=${encodedLon}&localityLanguage=ko`,
-      ),
-      fetchWithTimeout(
-        `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodedLat}&longitude=${encodedLon}&localityLanguage=en`,
-      ),
-    ]);
-    const koData = koRes.ok ? await koRes.json() : null;
-    const enData = enRes.ok ? await enRes.json() : null;
-
-    const koName = formatPlaceName(
-      koData?.city,
-      koData?.locality,
-      koData?.principalSubdivision,
+    const res = await fetchWithTimeout(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(latKey)}&longitude=${encodeURIComponent(lonKey)}&localityLanguage=${resolvedLang}`,
     );
-    const enName = formatPlaceName(
-      enData?.city,
-      enData?.locality,
-      enData?.principalSubdivision,
-    );
-    const koCountry = typeof koData?.countryName === 'string' ? koData.countryName.trim() : '';
-    const enCountry = typeof enData?.countryName === 'string' ? enData.countryName.trim() : '';
+    if (!res.ok) return null;
+    const data = await res.json();
+    const name = formatPlaceName(data?.city, data?.locality, data?.principalSubdivision);
+    const country = typeof data?.countryName === 'string' ? data.countryName.trim() : '';
 
-    if (koName || enName || koCountry || enCountry) {
+    if (name || country) {
+      const finalName = name || (resolvedLang === 'ko' ? '현재 위치' : 'Current Location');
+      setCachedReverseGeocode(cacheKey, finalName, country);
       return {
-        name: {
-          ko: koName || enName || '현재 위치',
-          en: enName || koName || 'Current Location',
-        },
-        country: {
-          ko: koCountry || enCountry || '',
-          en: enCountry || koCountry || '',
-        },
+        name: { ko: finalName, en: finalName },
+        country: { ko: country, en: country },
       };
     }
   } catch {
@@ -432,16 +531,18 @@ export async function requestPreciseGeolocation(): Promise<LocationInfo | null> 
   const browserTz =
     Intl.DateTimeFormat().resolvedOptions().timeZone || DEFAULT_CITY.timeZone;
 
+  // Prefer a fast, low-power network/cell fix first; only pay for a
+  // high-accuracy GPS fix when the coarse attempt fails.
   let { pos, denied } = await getCurrentPositionOnce({
-    enableHighAccuracy: true,
-    timeout: 30_000,
+    enableHighAccuracy: false,
+    timeout: 10_000,
     maximumAge: GEOLOCATION_MAX_AGE_MS,
   });
 
   if (!pos && !denied) {
     const fallback = await getCurrentPositionOnce({
-      enableHighAccuracy: false,
-      timeout: 10_000,
+      enableHighAccuracy: true,
+      timeout: 30_000,
       maximumAge: GEOLOCATION_MAX_AGE_MS,
     });
     pos = fallback.pos;
@@ -637,14 +738,16 @@ export async function fetchLiveWeather(
   const key = weatherCacheKey(lat, lon);
   const forceRefresh = options?.forceRefresh === true;
 
+  // Join an in-flight request even for forced refreshes so a poll tick and a
+  // user action never double-fetch the same coordinates.
+  const existing = inFlightWeatherRequests.get(key);
+  if (existing) {
+    return existing;
+  }
   if (!forceRefresh) {
     const cached = getCachedWeather(lat, lon);
     if (cached) {
       return cached;
-    }
-    const existing = inFlightWeatherRequests.get(key);
-    if (existing) {
-      return existing;
     }
   }
 

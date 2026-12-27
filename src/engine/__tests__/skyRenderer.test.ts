@@ -169,7 +169,9 @@ function createTestEnv(options: {
   vi.stubGlobal('document', {
     visibilityState: 'visible',
     createElement: vi.fn(() => ({
-      getContext: vi.fn(() => ({})),
+      getContext: vi.fn(() => ({
+        getExtension: vi.fn(() => ({ loseContext: vi.fn() })),
+      })),
     })),
   });
   if (options.withResizeObserver !== false) {

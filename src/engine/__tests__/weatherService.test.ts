@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  clearReverseGeocodeCache,
   clearWeatherCache,
   detectIpOrDefaultLocation,
   fetchLiveWeather,
@@ -11,6 +12,7 @@ import {
   queryGeolocationPermissionState,
   requestPreciseGeolocation,
   reverseGeocode,
+  REVERSE_GEOCODE_CACHE_TTL_MS,
   runLocationDetection,
   WEATHER_CACHE_MAX_ENTRIES,
   WEATHER_CACHE_TTL_MS,
@@ -136,10 +138,12 @@ describe('weatherService.fetchLiveWeather', () => {
 
 describe('weatherService.reverseGeocode', () => {
   afterEach(() => {
+    clearReverseGeocodeCache();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  it('encodes coordinates rounded to 6 decimals and resolves bilingual place names', async () => {
+  it('makes a single request with 3-decimal coordinates and the requested language', async () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url.includes('localityLanguage=ko')) {
         return {
@@ -154,19 +158,48 @@ describe('weatherService.reverseGeocode', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const geo = await reverseGeocode(37.56651234, 126.97801234);
+    const geo = await reverseGeocode(37.56651234, 126.97801234, 'ko');
     const geoCalls = fetchMock.mock.calls
       .map(([url]) => url)
       .filter((url) => url.includes('api.bigdatacloud.net'));
-    expect(geoCalls).toHaveLength(2);
-    for (const url of geoCalls) {
-      expect(url).toContain('latitude=37.566512');
-      expect(url).toContain('longitude=126.978012');
-    }
+    expect(geoCalls).toHaveLength(1);
+    expect(geoCalls[0]).toContain('latitude=37.567');
+    expect(geoCalls[0]).toContain('longitude=126.978');
+    expect(geoCalls[0]).toContain('localityLanguage=ko');
     expect(geo).toEqual({
-      name: { ko: '서울특별시 강남구', en: 'Seoul Gangnam-gu' },
-      country: { ko: '대한민국', en: 'South Korea' },
+      name: { ko: '서울특별시 강남구', en: '서울특별시 강남구' },
+      country: { ko: '대한민국', en: '대한민국' },
     });
+  });
+
+  it('caches results for 7 days per quantized coordinate and language', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => ({
+        city: url.includes('localityLanguage=ko') ? '서울특별시' : 'Seoul',
+        countryName: url.includes('localityLanguage=ko') ? '대한민국' : 'South Korea',
+      }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = await reverseGeocode(37.56651234, 126.97801234, 'ko');
+    const sameCell = await reverseGeocode(37.56654321, 126.97804321, 'ko');
+    expect(sameCell).toEqual(first);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const english = await reverseGeocode(37.56651234, 126.97801234, 'en');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(english?.name.en).toBe('Seoul');
+    expect(english?.country.en).toBe('South Korea');
+
+    vi.advanceTimersByTime(REVERSE_GEOCODE_CACHE_TTL_MS - 1_000);
+    await reverseGeocode(37.56651234, 126.97801234, 'ko');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(1_000);
+    await reverseGeocode(37.56651234, 126.97801234, 'ko');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('skips reverse-geocode when coordinates are out of range', async () => {
@@ -181,6 +214,7 @@ describe('weatherService.reverseGeocode', () => {
 
 describe('weatherService decoupled location detection and parallel weather fetch', () => {
   afterEach(() => {
+    clearReverseGeocodeCache();
     clearWeatherCache();
     vi.useRealTimers();
     vi.unstubAllGlobals();
@@ -275,7 +309,7 @@ describe('weatherService weather TTL cache and in-flight deduplication', () => {
     vi.unstubAllGlobals();
   });
 
-  it('caches snapshots for 10 minutes keyed by 4-decimal coordinates and serves synchronous getCachedWeather', async () => {
+  it('caches snapshots for 10 minutes keyed by a 0.02-degree grid and serves synchronous getCachedWeather', async () => {
     const fetchMock = vi.fn(async () => makeOpenMeteoResponse(22.5));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -350,6 +384,26 @@ describe('weatherService weather TTL cache and in-flight deduplication', () => {
     expect(r1.temperatureC).toBe(16.5);
   });
 
+  it('joins an in-flight request when forceRefresh is true instead of issuing a duplicate fetch', async () => {
+    let resolveFetch!: (value: unknown) => void;
+    const fetchMock = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveFetch = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const initial = fetchLiveWeather(37.5665, 126.978);
+    const forced = fetchLiveWeather(37.5665, 126.978, 'Asia/Seoul', { forceRefresh: true });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    resolveFetch(makeOpenMeteoResponse(17));
+    const [r1, r2] = await Promise.all([initial, forced]);
+    expect(r1).toBe(r2);
+    expect(r1.temperatureC).toBe(17);
+  });
+
   it('never caches failed HTTP responses or rejected promises', async () => {
     let call = 0;
     const fetchMock = vi.fn(async () => {
@@ -398,12 +452,13 @@ describe('weatherService weather TTL cache and in-flight deduplication', () => {
 
 describe('weatherService geolocation maximumAge and permission-gated startup', () => {
   afterEach(() => {
+    clearReverseGeocodeCache();
     clearWeatherCache();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  it('passes maximumAge: 300_000 on both high-accuracy and low-accuracy geolocation calls', async () => {
+  it('passes maximumAge: 300_000 on low-accuracy first and high-accuracy fallback geolocation calls', async () => {
     const receivedOptions: PositionOptions[] = [];
     let attempt = 0;
 
@@ -431,11 +486,11 @@ describe('weatherService geolocation maximumAge and permission-gated startup', (
     expect(loc?.source).toBe('gps');
     expect(receivedOptions).toHaveLength(2);
     expect(receivedOptions[0]).toMatchObject({
-      enableHighAccuracy: true,
+      enableHighAccuracy: false,
       maximumAge: GEOLOCATION_MAX_AGE_MS,
     });
     expect(receivedOptions[1]).toMatchObject({
-      enableHighAccuracy: false,
+      enableHighAccuracy: true,
       maximumAge: GEOLOCATION_MAX_AGE_MS,
     });
     expect(GEOLOCATION_MAX_AGE_MS).toBe(300_000);
@@ -455,7 +510,7 @@ describe('weatherService geolocation maximumAge and permission-gated startup', (
     expect(await queryGeolocationPermissionState()).toBeNull();
   });
 
-  it('issues 0 IP requests and 3 total HTTP calls when permission is granted and GPS resolves within 1,500 ms', async () => {
+  it('issues 0 IP requests and 2 total HTTP calls when permission is granted and GPS resolves within 1,500 ms', async () => {
     vi.useFakeTimers();
 
     const fetchMock = vi.fn(async (url: string) => {
@@ -513,8 +568,8 @@ describe('weatherService geolocation maximumAge and permission-gated startup', (
     expect(onGpsLocation).toHaveBeenCalledTimes(1);
     expect(urls.filter((u) => u.includes('get.geojs.io'))).toHaveLength(0);
     expect(urls.filter((u) => u.includes('api.open-meteo.com'))).toHaveLength(1);
-    expect(urls.filter((u) => u.includes('api.bigdatacloud.net'))).toHaveLength(2);
-    expect(urls).toHaveLength(3);
+    expect(urls.filter((u) => u.includes('api.bigdatacloud.net'))).toHaveLength(1);
+    expect(urls).toHaveLength(2);
   });
 
   it('triggers IP fallback automatically when granted GPS stalls past 1,500 ms and upgrades when GPS later resolves', async () => {
