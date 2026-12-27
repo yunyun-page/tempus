@@ -1,5 +1,6 @@
-import { ShaderMaterial, type IUniform } from 'three';
-import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
+import { ShaderMaterial, type DataTexture, type IUniform } from 'three';
+import { MOUSE_DISPLACE_GLSL } from './glslNoise';
+import { createCloudNoiseLut } from './cloudNoiseLut';
 
 /**
  * Perspective cloud deck: screen rays are intersected with overhead cloud
@@ -42,8 +43,22 @@ uniform vec2 uFlashPos;
 uniform float uCloudShade;
 uniform vec2 uCloudSeed;
 uniform float uOvercast;
+uniform sampler2D uNoiseLut;
 
-${NOISE_GLSL}
+// Precomposed tileable FBM LUT lookups (see cloudNoiseLut.ts). The 0.25
+// scale matches the analytic fbm's feature size (4 lattice cells per tile).
+float fbm(vec2 p) {
+  return texture2D(uNoiseLut, p * 0.25).r;
+}
+float fbmB(vec2 p) {
+  return texture2D(uNoiseLut, p * 0.25).g;
+}
+float fbm3(vec2 p) {
+  return texture2D(uNoiseLut, p * 0.25).b;
+}
+float fbm2(vec2 p) {
+  return texture2D(uNoiseLut, p * 0.25).a;
+}
 
 ${MOUSE_DISPLACE_GLSL}
 
@@ -52,7 +67,7 @@ float cloudDensity(vec2 puv) {
   // the deck itself translates rigidly with the accumulated wind offset.
   vec2 morph = vec2(uWarpClock * 0.0035, uWarpClock * 0.0021);
   float low = fbm(puv * 0.72 + uWindOffset * 1.4 + morph + uCloudSeed);
-  float mid = fbm(puv * 1.9 + uWindOffset * 0.9 + vec2(1.9, 4.2) + uCloudSeed * 1.3);
+  float mid = fbmB(puv * 1.9 + uWindOffset * 0.9 + vec2(1.9, 4.2) + uCloudSeed * 1.3);
   float high = fbm(puv * 3.4 + uWindOffset * 0.49 + vec2(3.7, 1.3) + uCloudSeed * 1.7);
   return low * 0.62 + mid * 0.34 + high * 0.20;
 }
@@ -149,11 +164,15 @@ void main() {
 }
 `;
 
-export function createCloudMaterial(shared: Record<string, IUniform>): ShaderMaterial {
+export function createCloudMaterial(
+  shared: Record<string, IUniform>,
+  noiseLut: DataTexture = createCloudNoiseLut(),
+): ShaderMaterial {
   return new ShaderMaterial({
     vertexShader: CLOUD_VERTEX_SHADER,
     fragmentShader: CLOUD_FRAGMENT_SHADER,
     uniforms: {
+      uNoiseLut: { value: noiseLut },
       uResolution: shared.uResolution,
       uCloudCover: shared.uCloudCover,
       uOpacity: shared.uOpacity,

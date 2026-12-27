@@ -8,6 +8,9 @@ const { mockRendererCalls, mockRendererInstances, MockWebGLRenderer } = vi.hoist
     toneMapping: number;
     setPixelRatio: ReturnType<typeof vi.fn>;
     setSize: ReturnType<typeof vi.fn>;
+    setRenderTarget: ReturnType<typeof vi.fn>;
+    setClearColor: ReturnType<typeof vi.fn>;
+    clear: ReturnType<typeof vi.fn>;
     render: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;
   }> = [];
@@ -17,6 +20,9 @@ const { mockRendererCalls, mockRendererInstances, MockWebGLRenderer } = vi.hoist
     public toneMapping = 0;
     public setPixelRatio = vi.fn();
     public setSize = vi.fn();
+    public setRenderTarget = vi.fn();
+    public setClearColor = vi.fn();
+    public clear = vi.fn();
     public render = vi.fn();
     public dispose = vi.fn();
 
@@ -250,7 +256,7 @@ describe('ThreeSkyRenderer WebGLRenderer configuration', () => {
     vi.restoreAllMocks();
   });
 
-  it('disables antialias, alpha, depth, stencil, and autoClear while keeping high-performance powerPreference', () => {
+  it('disables antialias, alpha, depth, stencil, and autoClear while using default powerPreference', () => {
     const env = createTestEnv({ canvasW: 1920, canvasH: 1080, dpr: 1.75 });
     const skyRenderer = new ThreeSkyRenderer(env.canvas);
 
@@ -262,7 +268,7 @@ describe('ThreeSkyRenderer WebGLRenderer configuration', () => {
       alpha: false,
       depth: false,
       stencil: false,
-      powerPreference: 'high-performance',
+      powerPreference: 'default',
     });
 
     expect(mockRendererInstances).toHaveLength(1);
@@ -309,7 +315,9 @@ describe('ThreeSkyRenderer viewport size caching', () => {
     expect(env.spies.innerHeightSpy).not.toHaveBeenCalled();
     expect(gl.setSize).not.toHaveBeenCalled();
     expect(gl.setPixelRatio).not.toHaveBeenCalled();
-    expect(gl.render).toHaveBeenCalledTimes(10);
+    // Each frame renders the cloud layer to the half-res target and then composites the scene.
+    expect(gl.render).toHaveBeenCalledTimes(20);
+    expect(gl.setRenderTarget).toHaveBeenCalledWith(null);
 
     sky.triggerLightning(640);
     expect(env.spies.clientWidthSpy).not.toHaveBeenCalled();

@@ -270,36 +270,45 @@ void main() {
 `;
 
 // Foreground glass: lifecycle droplets (birth -> dwell -> slide -> despawn,
-// max 7 slots) + corner frost. No permanent static droplets.
-export const GLASS_FRAGMENT = /* glsl */ `
-varying vec2 vUv;
+// max 7 slots) + corner frost. Droplets and their 2 trailing beads are
+// instanced small quads whose lifecycle runs once per vertex instead of
+// evaluating 7 slots across every screen pixel; frost is split into 4 small
+// corner quads.
+export const GLASS_DROPLET_SLOTS = 7;
+export const GLASS_GHOSTS_PER_DROPLET = 2;
+export const GLASS_DROPLET_INSTANCES =
+  GLASS_DROPLET_SLOTS * (1 + GLASS_GHOSTS_PER_DROPLET);
+
+export const GLASS_DROPLET_VERTEX = /* glsl */ `
+attribute float aSlot;
+attribute float aGhost;
 uniform float uTime;
 uniform vec2 uResolution;
 uniform float uGlassIntensity;
-uniform float uFrostIntensity;
 uniform float uOvercast;
-
-${NOISE_GLSL}
+varying vec2 vLocal;
+varying float vRadius;
+varying float vAlpha;
 
 float dropHash(float a, float b) {
   return fract(sin(a * 127.1 + b * 311.7) * 43758.5453);
 }
 
-// One droplet's soft body + pinpoint specular + thin rim.
-float dropletShape(vec2 uv, float aspect, vec2 pos, float r) {
-  vec2 d = (uv - pos) * vec2(aspect, 1.0);
-  float dist = length(d);
-  float body = 1.0 - smoothstep(r * 0.55, r, dist);
-  float spec = 1.0 - smoothstep(0.0, r * 0.45, length(d - vec2(-r * 0.35, r * 0.35)));
-  float rim = smoothstep(r * 0.82, r, dist) * (1.0 - smoothstep(r, r * 1.12, dist));
-  return body * 0.20 + spec * 0.36 + rim * 0.12;
-}
+void main() {
+  if (uGlassIntensity <= 0.001) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vLocal = vec2(0.0);
+    vRadius = 1.0;
+    vAlpha = 0.0;
+    return;
+  }
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float slot = aSlot;
 
-// Full lifecycle for one droplet slot, stateless from uTime:
-//   birth 0-0.15s (scale 0.2->1, opacity in) -> dwell under surface
-//   tension -> slide 1.6-3.0s with lateral zigzag, intermittent
-//   accel/decel and shrinking radius -> fade out and despawn.
-float lifecycleDrop(vec2 uv, float aspect, float slot) {
+  // Full lifecycle for one droplet slot, stateless from uTime:
+  //   birth 0-0.15s (scale 0.2->1, opacity in) -> dwell under surface
+  //   tension -> slide 1.6-3.0s with lateral zigzag, intermittent
+  //   accel/decel and shrinking radius -> fade out and despawn.
   float period = 4.6 + dropHash(slot, 3.7) * 1.6;
   float cyc = uTime / period + slot * 0.6180339;
   float lt = fract(cyc) * period;
@@ -315,87 +324,126 @@ float lifecycleDrop(vec2 uv, float aspect, float slot) {
   float travel = 0.38 + h2 * 0.30;
 
   float p = clamp((lt - dwellEnd) / slideDur, 0.0, 1.0);
-  float pE = clamp(
-    p + sin(p * 18.85 + h3 * 40.0) * 0.035 * sin(3.14159 * p), 0.0, 1.0);
+  float pE = clamp(p + sin(p * 18.85 + h3 * 40.0) * 0.035 * sin(3.14159 * p), 0.0, 1.0);
   float zig = sin(p * 25.0 + h1 * 43.0) * 0.0045 * p;
-  vec2 pos = vec2(x0 + zig, y0 - pE * travel);
+  vec2 center = vec2(x0 + zig, y0 - pE * travel);
 
   float appear = smoothstep(0.0, 0.15, lt);
   float fade = 1.0 - smoothstep(period - 0.7, period - 0.12, lt);
   float slideFade = 1.0 - smoothstep(0.78, 1.0, p) * step(0.001, p);
   float env = appear * fade * slideFade;
-  if (env <= 0.001) return 0.0;
 
   float scaleBirth = mix(0.2, 1.0, appear);
   float shrink = 1.0 - 0.45 * pE;
   float r = (0.010 + h3 * 0.007) * scaleBirth * shrink;
-  float alpha = dropletShape(uv, aspect, pos, r);
+  float alpha = env;
 
   // Residual beads: 2 ghosts at path positions 0.35s / 0.7s ago, fading
   // within ~1.4s (older = higher = more faded, so the trail evaporates
   // top-down instead of leaving a straight bar).
-  if (p > 0.02) {
-    for (int k = 1; k <= 2; k++) {
-      float age = 0.35 * float(k);
-      float ltG = lt - age;
-      float pg = clamp((ltG - dwellEnd) / slideDur, 0.0, 1.0);
-      if (pg > 0.001 && ltG >= 0.0) {
-        float pgE = clamp(
-          pg + sin(pg * 18.85 + h3 * 40.0) * 0.035 * sin(3.14159 * pg), 0.0, 1.0);
-        float zigG = sin(pg * 25.0 + h1 * 43.0) * 0.0045 * pg;
-        vec2 posG = vec2(x0 + zigG, y0 - pgE * travel);
-        float rG = r * mix(0.5, 0.3, float(k)) * (1.0 - age * 0.35);
-        float fadeG = (1.0 - age / 1.4) * env;
-        alpha += dropletShape(uv, aspect, posG, max(rG, 0.0012)) * fadeG * 0.55;
-      }
+  if (aGhost > 0.5) {
+    float age = 0.35 * aGhost;
+    float ltG = lt - age;
+    float pg = clamp((ltG - dwellEnd) / slideDur, 0.0, 1.0);
+    if (p > 0.02 && pg > 0.001 && ltG >= 0.0) {
+      float pgE = clamp(pg + sin(pg * 18.85 + h3 * 40.0) * 0.035 * sin(3.14159 * pg), 0.0, 1.0);
+      float zigG = sin(pg * 25.0 + h1 * 43.0) * 0.0045 * pg;
+      center = vec2(x0 + zigG, y0 - pgE * travel);
+      r = max(r * mix(0.5, 0.3, aGhost) * (1.0 - age * 0.35), 0.0012);
+      alpha = env * (1.0 - age / 1.4) * 0.55;
+    } else {
+      alpha = 0.0;
     }
   }
-  return alpha * env;
+
+  // Clock zone (bottom-left hero readout): dim droplets to <=38% strength
+  // so text stays legible.
+  float czX = 1.0 - smoothstep(0.36, 0.52, center.x);
+  float czY = 1.0 - smoothstep(0.36, 0.52, center.y);
+  float dim = 1.0 - 0.62 * czX * czY;
+  float finalAlpha = clamp(alpha * uGlassIntensity * dim * (1.0 + uOvercast * 0.3), 0.0, 1.0);
+  if (alpha <= 0.001 || finalAlpha <= 0.0) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    vLocal = vec2(0.0);
+    vRadius = 1.0;
+    vAlpha = 0.0;
+    return;
+  }
+
+  // Expand the unit quad to a square in aspect-corrected UV space.
+  float bound = r * 1.25;
+  vec2 corner = position.xy;
+  vec2 uv = center + vec2(corner.x * bound / aspect, corner.y * bound);
+  vLocal = corner * bound;
+  vRadius = r;
+  vAlpha = finalAlpha;
+  gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
 }
+`;
+
+export const GLASS_DROPLET_FRAGMENT = /* glsl */ `
+uniform float uOvercast;
+varying vec2 vLocal;
+varying float vRadius;
+varying float vAlpha;
 
 void main() {
-  if (uGlassIntensity <= 0.001 && uFrostIntensity <= 0.001) discard;
-  float aspect = uResolution.x / max(uResolution.y, 1.0);
-
-  float glassA = 0.0;
-  if (uGlassIntensity > 0.001) {
-    // Max 7 lifecycle slots; at most ~7 droplets alive at once.
-    float drops = 0.0;
-    for (int i = 0; i < 7; i++) {
-      drops += lifecycleDrop(vUv, aspect, float(i));
-    }
-    // Clock zone (bottom-left hero readout): dim droplets to <=38% strength
-    // so text stays legible.
-    float czX = 1.0 - smoothstep(0.36, 0.52, vUv.x);
-    float czY = 1.0 - smoothstep(0.36, 0.52, vUv.y);
-    drops *= 1.0 - 0.62 * czX * czY;
-    glassA = drops * uGlassIntensity;
-  }
-
-  float frost = 0.0;
-  float frostA = 0.0;
-  if (uFrostIntensity > 0.001) {
-    float cxL = 1.0 - smoothstep(0.0, 0.15, vUv.x);
-    float cxR = smoothstep(0.85, 1.0, vUv.x);
-    float cyB = 1.0 - smoothstep(0.0, 0.15, vUv.y);
-    float cyT = smoothstep(0.85, 1.0, vUv.y);
-    float corners = clamp(cxL * cyB + cxR * cyB + cxL * cyT + cxR * cyT, 0.0, 1.0);
-    vec2 logoD = (vUv - vec2(0.08, 0.93)) * vec2(aspect, 1.0);
-    corners *= smoothstep(0.10, 0.22, length(logoD));
-    if (corners > 0.001) {
-      vec2 cuv = vUv * vec2(aspect, 1.0);
-      float cryst = fbm(cuv * 22.0);
-      // Every corner gets a faint base veil; crystalline patches build on it.
-      frost = corners * mix(0.38, 1.0, smoothstep(0.28, 0.58, cryst));
-      frostA = frost * uFrostIntensity * 0.44;
-    }
-  }
-
-  float a = clamp((glassA + frostA) * (1.0 + uOvercast * 0.3), 0.0, 1.0);
+  if (vAlpha <= 0.001) discard;
+  // One droplet's soft body + pinpoint specular + thin rim.
+  float r = vRadius;
+  float dist = length(vLocal);
+  float body = 1.0 - smoothstep(r * 0.55, r, dist);
+  float spec = 1.0 - smoothstep(0.0, r * 0.45, length(vLocal - vec2(-r * 0.35, r * 0.35)));
+  float rim = smoothstep(r * 0.82, r, dist) * (1.0 - smoothstep(r, r * 1.12, dist));
+  float shape = body * 0.20 + spec * 0.36 + rim * 0.12;
+  float a = shape * vAlpha;
   if (a < 0.004) discard;
-  vec3 col = mix(vec3(0.78, 0.88, 1.0), vec3(0.86, 0.93, 1.0), clamp(frost * 2.0, 0.0, 1.0));
   // Bright overcast glass: pale droplets vanish on a pale sky — deepen
   // toward slate so drops (and their runners) stay legible.
+  vec3 col = mix(vec3(0.78, 0.88, 1.0), vec3(0.52, 0.60, 0.70), uOvercast * 0.6);
+  gl_FragColor = vec4(col, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+export const GLASS_FROST_VERTEX = /* glsl */ `
+attribute vec2 aUv;
+varying vec2 vUv;
+
+void main() {
+  vUv = aUv;
+  gl_Position = vec4(aUv * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+
+export const GLASS_FROST_FRAGMENT = /* glsl */ `
+varying vec2 vUv;
+uniform vec2 uResolution;
+uniform float uFrostIntensity;
+uniform float uOvercast;
+
+${NOISE_GLSL}
+
+void main() {
+  if (uFrostIntensity <= 0.001) discard;
+  float aspect = uResolution.x / max(uResolution.y, 1.0);
+  float cxL = 1.0 - smoothstep(0.0, 0.15, vUv.x);
+  float cxR = smoothstep(0.85, 1.0, vUv.x);
+  float cyB = 1.0 - smoothstep(0.0, 0.15, vUv.y);
+  float cyT = smoothstep(0.85, 1.0, vUv.y);
+  float corners = clamp(cxL * cyB + cxR * cyB + cxL * cyT + cxR * cyT, 0.0, 1.0);
+  vec2 logoD = (vUv - vec2(0.08, 0.93)) * vec2(aspect, 1.0);
+  corners *= smoothstep(0.10, 0.22, length(logoD));
+  if (corners <= 0.001) discard;
+  vec2 cuv = vUv * vec2(aspect, 1.0);
+  float cryst = fbm(cuv * 22.0);
+  // Every corner gets a faint base veil; crystalline patches build on it.
+  float frost = corners * mix(0.38, 1.0, smoothstep(0.28, 0.58, cryst));
+  float frostA = frost * uFrostIntensity * 0.44;
+  float a = clamp(frostA * (1.0 + uOvercast * 0.3), 0.0, 1.0);
+  if (a < 0.004) discard;
+  vec3 col = mix(vec3(0.78, 0.88, 1.0), vec3(0.86, 0.93, 1.0), clamp(frost * 2.0, 0.0, 1.0));
   col = mix(col, vec3(0.52, 0.60, 0.70), uOvercast * 0.6 * (1.0 - clamp(frost * 2.0, 0.0, 1.0)));
   gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
@@ -417,8 +465,10 @@ export class WeatherSystem {
   private fogMaterial: ShaderMaterial;
   private dust: Points;
   private dustMaterial: ShaderMaterial;
-  private glassMesh: Mesh;
-  private glassMaterial: ShaderMaterial;
+  private glassDroplets: Mesh;
+  private glassDropletMaterial: ShaderMaterial;
+  private glassFrost: Mesh;
+  private glassFrostMaterial: ShaderMaterial;
   private bolt: Mesh;
   private boltMaterial: MeshBasicMaterial;
   private boltPositions: Float32Array;
@@ -581,14 +631,109 @@ export class WeatherSystem {
     this.dust.renderOrder = 11;
     scene.add(this.dust);
 
-    // --- Foreground glass (droplets + corner frost, below the HUD) ---
-    this.glassMaterial = new ShaderMaterial({
-      vertexShader: FOG_VERTEX,
-      fragmentShader: GLASS_FRAGMENT,
+    // --- Foreground glass (instanced droplets + 4 corner frost quads, below the HUD) ---
+    const dropletGeo = new BufferGeometry();
+    {
+      const positions = new Float32Array(GLASS_DROPLET_INSTANCES * 4 * 3);
+      const slots = new Float32Array(GLASS_DROPLET_INSTANCES * 4);
+      const ghosts = new Float32Array(GLASS_DROPLET_INSTANCES * 4);
+      const indices = new Uint16Array(GLASS_DROPLET_INSTANCES * 6);
+      const corners: ReadonlyArray<[number, number]> = [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ];
+      let vi = 0;
+      let ii = 0;
+      for (let slot = 0; slot < GLASS_DROPLET_SLOTS; slot += 1) {
+        for (let ghost = 0; ghost <= GLASS_GHOSTS_PER_DROPLET; ghost += 1) {
+          const base = vi;
+          for (const [cx, cy] of corners) {
+            positions[vi * 3] = cx;
+            positions[vi * 3 + 1] = cy;
+            positions[vi * 3 + 2] = 0;
+            slots[vi] = slot;
+            ghosts[vi] = ghost;
+            vi += 1;
+          }
+          indices[ii++] = base;
+          indices[ii++] = base + 1;
+          indices[ii++] = base + 2;
+          indices[ii++] = base;
+          indices[ii++] = base + 2;
+          indices[ii++] = base + 3;
+        }
+      }
+      dropletGeo.setAttribute('position', new BufferAttribute(positions, 3));
+      dropletGeo.setAttribute('aSlot', new BufferAttribute(slots, 1));
+      dropletGeo.setAttribute('aGhost', new BufferAttribute(ghosts, 1));
+      dropletGeo.setIndex(new BufferAttribute(indices, 1));
+    }
+    this.glassDropletMaterial = new ShaderMaterial({
+      vertexShader: GLASS_DROPLET_VERTEX,
+      fragmentShader: GLASS_DROPLET_FRAGMENT,
       uniforms: {
         uTime: shared.uTime,
         uResolution: shared.uResolution,
         uGlassIntensity: shared.uGlassIntensity,
+        uOvercast: shared.uOvercast,
+      },
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+    });
+    this.glassDroplets = new Mesh(dropletGeo, this.glassDropletMaterial);
+    this.glassDroplets.frustumCulled = false;
+    this.glassDroplets.visible = false;
+    this.glassDroplets.renderOrder = 21;
+    scene.add(this.glassDroplets);
+
+    const frostGeo = new BufferGeometry();
+    {
+      const spans: ReadonlyArray<[number, number]> = [
+        [0, 0],
+        [0.85, 0],
+        [0, 0.85],
+        [0.85, 0.85],
+      ];
+      const uvs = new Float32Array(spans.length * 4 * 2);
+      const positions = new Float32Array(spans.length * 4 * 3);
+      const indices = new Uint16Array(spans.length * 6);
+      let vi = 0;
+      let ii = 0;
+      for (const [x0, y0] of spans) {
+        const base = vi;
+        const corners: ReadonlyArray<[number, number]> = [
+          [x0, y0],
+          [x0 + 0.15, y0],
+          [x0 + 0.15, y0 + 0.15],
+          [x0, y0 + 0.15],
+        ];
+        for (const [u, v] of corners) {
+          uvs[vi * 2] = u;
+          uvs[vi * 2 + 1] = v;
+          positions[vi * 3] = u;
+          positions[vi * 3 + 1] = v;
+          positions[vi * 3 + 2] = 0;
+          vi += 1;
+        }
+        indices[ii++] = base;
+        indices[ii++] = base + 1;
+        indices[ii++] = base + 2;
+        indices[ii++] = base;
+        indices[ii++] = base + 2;
+        indices[ii++] = base + 3;
+      }
+      frostGeo.setAttribute('position', new BufferAttribute(positions, 3));
+      frostGeo.setAttribute('aUv', new BufferAttribute(uvs, 2));
+      frostGeo.setIndex(new BufferAttribute(indices, 1));
+    }
+    this.glassFrostMaterial = new ShaderMaterial({
+      vertexShader: GLASS_FROST_VERTEX,
+      fragmentShader: GLASS_FROST_FRAGMENT,
+      uniforms: {
+        uResolution: shared.uResolution,
         uFrostIntensity: shared.uFrostIntensity,
         uOvercast: shared.uOvercast,
       },
@@ -596,11 +741,11 @@ export class WeatherSystem {
       depthWrite: false,
       depthTest: false,
     });
-    this.glassMesh = new Mesh(new PlaneGeometry(1, 1), this.glassMaterial);
-    this.glassMesh.frustumCulled = false;
-    this.glassMesh.visible = false;
-    this.glassMesh.renderOrder = 20;
-    scene.add(this.glassMesh);
+    this.glassFrost = new Mesh(frostGeo, this.glassFrostMaterial);
+    this.glassFrost.frustumCulled = false;
+    this.glassFrost.visible = false;
+    this.glassFrost.renderOrder = 20;
+    scene.add(this.glassFrost);
 
     // --- Lightning bolt: one continuous ribbon mesh per strike (shared
     // vertices along each polyline, so joints never double-blend into
@@ -627,11 +772,6 @@ export class WeatherSystem {
     this.bolt.visible = false;
     this.bolt.renderOrder = 12;
     scene.add(this.bolt);
-  }
-
-  public setGlassLayout(width: number, height: number): void {
-    this.glassMesh.scale.set(width * 1.05, height * 1.05, 1);
-    this.glassMesh.position.set(0, 0, -2);
   }
 
   /** Frustum sizes (world units) at the fog and bolt planes, for layout. */
@@ -861,7 +1001,8 @@ export class WeatherSystem {
     if (this.dust.visible) {
       this.dustMaterial.uniforms.uDustAlpha.value = phenom.dust * 0.55;
     }
-    this.glassMesh.visible = phenom.glass > 0.02 || phenom.frost > 0.02;
+    this.glassDroplets.visible = phenom.glass > 0.02;
+    this.glassFrost.visible = phenom.frost > 0.02;
 
     // Automatic strikes while a UI thunderstorm is active.
     if (condition === 'thunderstorm') {
@@ -893,8 +1034,10 @@ export class WeatherSystem {
     this.fogMaterial.dispose();
     this.dust.geometry.dispose();
     this.dustMaterial.dispose();
-    this.glassMesh.geometry.dispose();
-    this.glassMaterial.dispose();
+    this.glassDroplets.geometry.dispose();
+    this.glassDropletMaterial.dispose();
+    this.glassFrost.geometry.dispose();
+    this.glassFrostMaterial.dispose();
     this.bolt.geometry.dispose();
     this.boltMaterial.dispose();
   }

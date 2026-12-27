@@ -1,5 +1,6 @@
 import {
   Color,
+  LinearFilter,
   Mesh,
   NoToneMapping,
   PerspectiveCamera,
@@ -9,15 +10,41 @@ import {
   Vector2,
   Vector3,
   WebGLRenderer,
+  WebGLRenderTarget,
+  type DataTexture,
   type IUniform,
 } from 'three';
 import { overcastFor, type WeatherCondition, type WeatherIntensity } from '../skyPalette';
 import { getMoonPhase } from '../solar';
 import { createSkyMaterial } from './skyShader';
 import { createCloudMaterial } from './cloudShader';
+import { createCloudNoiseLut } from './cloudNoiseLut';
 import { WeatherSystem } from './weatherSystem';
 import { WindSystem } from './windSystem';
 import { dprCapForTier, type QualityTier } from '../../utils/qualityTier';
+
+/** Half-resolution cloud render target scale (4× fewer cloud fragments). */
+const CLOUD_RT_SCALE = 0.5;
+
+const CLOUD_COMPOSITE_VERTEX = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}
+`;
+
+const CLOUD_COMPOSITE_FRAGMENT = /* glsl */ `
+uniform sampler2D uCloudTex;
+varying vec2 vUv;
+void main() {
+  vec4 c = texture2D(uCloudTex, vUv);
+  if (c.a < 0.003) discard;
+  gl_FragColor = c;
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
 
 /** Per-frame state pushed from the main loop. */
 export interface SkyRenderState {
@@ -125,6 +152,11 @@ export class ThreeSkyRenderer {
   private skyMaterial: ShaderMaterial;
   private cloudMesh: Mesh;
   private cloudMaterial: ShaderMaterial;
+  private cloudScene = new Scene();
+  private cloudTarget: WebGLRenderTarget;
+  private cloudComposite: Mesh;
+  private cloudCompositeMaterial: ShaderMaterial;
+  private cloudNoiseLut: DataTexture;
   private weather: WeatherSystem;
   private wind = new WindSystem();
   private shared: Record<string, IUniform>;
@@ -184,7 +216,7 @@ export class ThreeSkyRenderer {
       antialias: false,
       alpha: false,
       depth: false,
-      powerPreference: 'high-performance',
+      powerPreference: 'default',
       stencil: false,
     });
     this.renderer.autoClear = false;
@@ -245,13 +277,35 @@ export class ThreeSkyRenderer {
     this.skyMesh.renderOrder = 0;
     this.scene.add(this.skyMesh);
 
-    this.cloudMaterial = createCloudMaterial(this.shared);
+    this.cloudNoiseLut = createCloudNoiseLut();
+    this.cloudMaterial = createCloudMaterial(this.shared, this.cloudNoiseLut);
     this.cloudMesh = new Mesh(new PlaneGeometry(2, 2), this.cloudMaterial);
     this.cloudMesh.frustumCulled = false;
     this.cloudMesh.position.z = -16;
-    this.cloudMesh.renderOrder = 5;
     this.cloudMesh.visible = false;
-    this.scene.add(this.cloudMesh);
+    this.cloudScene.add(this.cloudMesh);
+
+    // The cloud deck renders into a half-resolution target (4× fewer
+    // fragments) and is upsampled by a screen-space composite quad.
+    this.cloudTarget = new WebGLRenderTarget(1, 1, {
+      minFilter: LinearFilter,
+      magFilter: LinearFilter,
+      depthBuffer: false,
+      stencilBuffer: false,
+    });
+    this.cloudCompositeMaterial = new ShaderMaterial({
+      vertexShader: CLOUD_COMPOSITE_VERTEX,
+      fragmentShader: CLOUD_COMPOSITE_FRAGMENT,
+      uniforms: { uCloudTex: { value: this.cloudTarget.texture } },
+      transparent: true,
+      depthWrite: false,
+      depthTest: false,
+    });
+    this.cloudComposite = new Mesh(new PlaneGeometry(2, 2), this.cloudCompositeMaterial);
+    this.cloudComposite.frustumCulled = false;
+    this.cloudComposite.renderOrder = 5;
+    this.cloudComposite.visible = false;
+    this.scene.add(this.cloudComposite);
 
     this.weather = new WeatherSystem(this.scene, this.shared);
 
@@ -365,6 +419,10 @@ export class ThreeSkyRenderer {
 
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
+    this.cloudTarget.setSize(
+      Math.max(1, Math.round(w * dpr * CLOUD_RT_SCALE)),
+      Math.max(1, Math.round(h * dpr * CLOUD_RT_SCALE)),
+    );
     this.camera.aspect = w / Math.max(h, 1);
     this.camera.updateProjectionMatrix();
 
@@ -380,8 +438,6 @@ export class ThreeSkyRenderer {
     const fogH = this.frustumHeightAt(CAMERA_Z + 7);
     const boltH = this.frustumHeightAt(CAMERA_Z + 9);
     this.weather.setLayout(fogH * aspect, fogH, boltH * aspect, boltH);
-    const glassH = this.frustumHeightAt(CAMERA_Z + 2);
-    this.weather.setGlassLayout(glassH * aspect, glassH);
   }
 
   public render(rawDt: number, state: SkyRenderState, pointer: SkyPointer): void {
@@ -475,6 +531,7 @@ export class ThreeSkyRenderer {
     this.cloudOpacity = cloud.opacity;
     uniforms.uOpacity.value = this.cloudOpacity;
     this.cloudMesh.visible = cloud.visible;
+    this.cloudComposite.visible = cloud.visible;
 
     // Central wind: smoothed speed + gusts, CPU-integrated offsets/clocks
     // shared by clouds (via uniforms) and the weather particle systems.
@@ -593,6 +650,13 @@ export class ThreeSkyRenderer {
       glass: this.phenom.glass,
       frost: this.phenom.frost,
     });
+    if (cloud.visible) {
+      this.renderer.setRenderTarget(this.cloudTarget);
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.clear();
+      this.renderer.render(this.cloudScene, this.camera);
+      this.renderer.setRenderTarget(null);
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -614,6 +678,10 @@ export class ThreeSkyRenderer {
     this.skyMaterial.dispose();
     this.cloudMesh.geometry.dispose();
     this.cloudMaterial.dispose();
+    this.cloudComposite.geometry.dispose();
+    this.cloudCompositeMaterial.dispose();
+    this.cloudTarget.dispose();
+    this.cloudNoiseLut.dispose();
     this.renderer.dispose();
   }
 }

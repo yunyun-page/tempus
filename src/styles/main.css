@@ -479,13 +479,13 @@ body[data-sky-tone='light'] .test-badge {
   opacity: 1;
 }
 
-/* Stage Blur when Modal Open */
+/* Stage Blur when Modal Open: the globe modal's backdrop-filter already
+   blurs the stage, so a second full-screen CSS filter here is redundant. */
 #main-stage-content {
-  transition: filter 0.25s ease, opacity 0.25s ease, transform 0.25s ease;
+  transition: opacity 0.25s ease, transform 0.25s ease;
 }
 
 #main-stage-content[data-blurred='true'] {
-  filter: blur(16px);
   opacity: 0.28;
   pointer-events: none;
   transform: scale(0.985);
@@ -909,8 +909,6 @@ body[data-idle-hidden='true'] * {
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 8px;
   background: rgba(15, 20, 32, 0.88);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   color: #f8fafc;
   font-size: 12px;
   font-weight: 600;
@@ -929,6 +927,8 @@ body[data-idle-hidden='true'] * {
 #manual-restore-btn:focus-visible {
   opacity: 1;
   pointer-events: auto;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   outline: 2px solid var(--accent-glow);
   outline-offset: 2px;
 }
@@ -943,8 +943,6 @@ body[data-idle-hidden='true'] * {
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 6px;
   background: rgba(15, 20, 32, 0.55);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   color: #f8fafc;
   font-size: 12px;
   font-weight: 500;
@@ -955,6 +953,8 @@ body[data-idle-hidden='true'] * {
 
 #manual-hide-hint.manual-hint-visible {
   opacity: 0.85;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 /* Brief toast shown after an automatic update reload */
@@ -972,8 +972,6 @@ body[data-idle-hidden='true'] * {
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 999px;
   background: rgba(8, 14, 28, 0.56);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   color: var(--ink-primary);
   font-size: 12px;
   font-weight: 500;
@@ -1003,6 +1001,8 @@ body[data-sky-tone='light'] #app-update-toast {
 #app-update-toast.update-toast-visible {
   opacity: 1;
   transform: translate(-50%, 0);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 /* Live 4-Stop Swatch readout: flat dot + hex text, click to copy */
