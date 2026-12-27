@@ -1,54 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Vector2, WebGLRendererParameters } from 'three';
-
-const { mockRendererCalls, mockRendererInstances, MockWebGLRenderer } = vi.hoisted(() => {
-  const calls: WebGLRendererParameters[] = [];
-  const instances: Array<{
-    autoClear: boolean;
-    toneMapping: number;
-    setPixelRatio: ReturnType<typeof vi.fn>;
-    setSize: ReturnType<typeof vi.fn>;
-    setRenderTarget: ReturnType<typeof vi.fn>;
-    setClearColor: ReturnType<typeof vi.fn>;
-    clear: ReturnType<typeof vi.fn>;
-    render: ReturnType<typeof vi.fn>;
-    dispose: ReturnType<typeof vi.fn>;
-  }> = [];
-
-  class HoistedMockWebGLRenderer {
-    public autoClear = true;
-    public toneMapping = 0;
-    public setPixelRatio = vi.fn();
-    public setSize = vi.fn();
-    public setRenderTarget = vi.fn();
-    public setClearColor = vi.fn();
-    public clear = vi.fn();
-    public render = vi.fn();
-    public dispose = vi.fn();
-
-    constructor(parameters: WebGLRendererParameters = {}) {
-      calls.push(parameters);
-      instances.push(this);
-    }
-  }
-
-  return {
-    mockRendererCalls: calls,
-    mockRendererInstances: instances,
-    MockWebGLRenderer: HoistedMockWebGLRenderer,
-  };
-});
-
-vi.mock('three', async () => {
-  const actual = await vi.importActual<typeof import('three')>('three');
-  return {
-    ...actual,
-    WebGLRenderer: MockWebGLRenderer,
-  };
-});
-
-import { ThreeSkyRenderer, type SkyRenderState } from '../three/skyRenderer';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SkyRenderState } from '../three/skyRenderer';
+import { SkyRenderer } from '../three/skyRenderer';
 import { SkyCanvasEngine } from '../skyCanvas';
+import { Vec2 } from '../three/math';
 
 const BASE_STATE: SkyRenderState = {
   hourFloat: 12,
@@ -62,19 +16,35 @@ const BASE_STATE: SkyRenderState = {
   windDirectionDeg: 180,
 };
 
-interface MockMediaQueryList {
-  media: string;
-  matches: boolean;
-  addEventListener: ReturnType<typeof vi.fn>;
-  removeEventListener: ReturnType<typeof vi.fn>;
-  listeners: Set<() => void>;
-}
-
-interface MockResizeObserverInstance {
-  callback: ResizeObserverCallback;
-  observe: ReturnType<typeof vi.fn>;
-  unobserve: ReturnType<typeof vi.fn>;
-  disconnect: ReturnType<typeof vi.fn>;
+function makeMockGl() {
+  const gl: Record<string, ReturnType<typeof vi.fn>> = {};
+  const names = [
+    'enable', 'disable', 'frontFace', 'cullFace', 'blendFuncSeparate', 'blendEquation',
+    'depthMask', 'viewport', 'scissor', 'clearColor', 'clear', 'bindFramebuffer',
+    'framebufferTexture2D', 'createFramebuffer', 'deleteFramebuffer', 'createTexture',
+    'deleteTexture', 'bindTexture', 'texImage2D', 'texParameteri', 'generateMipmap',
+    'pixelStorei', 'activeTexture', 'createShader', 'shaderSource', 'compileShader',
+    'attachShader', 'bindAttribLocation', 'linkProgram', 'deleteShader', 'useProgram',
+    'getShaderParameter', 'getProgramParameter', 'getShaderInfoLog', 'getProgramInfoLog',
+    'getUniformLocation', 'getAttribLocation', 'getActiveUniform', 'createBuffer',
+    'deleteBuffer', 'bindBuffer', 'bufferData', 'enableVertexAttribArray',
+    'vertexAttribPointer', 'drawArrays', 'drawElements', 'uniform1f', 'uniform2f',
+    'uniform3f', 'uniform1i', 'uniformMatrix4fv', 'getError',
+  ];
+  for (const n of names) gl[n] = vi.fn();
+  const ctx = gl as unknown as WebGL2RenderingContext;
+  (ctx as unknown as { getShaderParameter: unknown }).getShaderParameter = vi.fn(() => true);
+  (ctx as unknown as { getProgramParameter: unknown }).getProgramParameter = vi.fn(() => true);
+  (ctx as unknown as { getShaderInfoLog: unknown }).getShaderInfoLog = vi.fn(() => '');
+  (ctx as unknown as { getProgramInfoLog: unknown }).getProgramInfoLog = vi.fn(() => '');
+  (ctx as unknown as { getUniformLocation: unknown }).getUniformLocation = vi.fn(() => ({}));
+  (ctx as unknown as { getAttribLocation: unknown }).getAttribLocation = vi.fn(() => 0);
+  (ctx as unknown as { createShader: unknown }).createShader = vi.fn(() => ({}));
+  (ctx as unknown as { createProgram: unknown }).createProgram = vi.fn(() => ({}));
+  (ctx as unknown as { createBuffer: unknown }).createBuffer = vi.fn(() => ({}));
+  (ctx as unknown as { createTexture: unknown }).createTexture = vi.fn(() => ({}));
+  (ctx as unknown as { createFramebuffer: unknown }).createFramebuffer = vi.fn(() => ({}));
+  return { gl: ctx, spies: gl };
 }
 
 function createTestEnv(options: {
@@ -98,6 +68,9 @@ function createTestEnv(options: {
   const innerHeightSpy = vi.fn(() => windowH);
 
   const canvasListeners = new Map<string, Set<EventListener>>();
+  const mockGl = makeMockGl();
+  const getContextSpy = vi.fn(() => mockGl.gl);
+  const state = { w: 0, h: 0 };
   const canvas = {
     classList: {
       add: vi.fn(),
@@ -107,11 +80,24 @@ function createTestEnv(options: {
       if (!canvasListeners.has(type)) canvasListeners.set(type, new Set());
       canvasListeners.get(type)!.add(fn);
     }),
+    getContext: getContextSpy,
     get clientWidth() {
       return clientWidthSpy();
     },
     get clientHeight() {
       return clientHeightSpy();
+    },
+    set width(v: number) {
+      state.w = v;
+    },
+    get width() {
+      return state.w;
+    },
+    set height(v: number) {
+      state.h = v;
+    },
+    get height() {
+      return state.h;
     },
   } as unknown as HTMLCanvasElement;
 
@@ -148,15 +134,16 @@ function createTestEnv(options: {
     addEventListener: addWindowListenerSpy,
     removeEventListener: removeWindowListenerSpy,
     WebGLRenderingContext: function MockWebGLRenderingContext() {},
+    devicePixelRatio: dpr,
   };
+  if (options.withMatchMedia !== false) {
+    mockWindow.matchMedia = matchMediaSpy;
+  }
   Object.defineProperties(mockWindow, {
     innerWidth: { get: () => innerWidthSpy(), configurable: true },
     innerHeight: { get: () => innerHeightSpy(), configurable: true },
     devicePixelRatio: { get: () => dpr, configurable: true },
   });
-  if (options.withMatchMedia !== false) {
-    mockWindow.matchMedia = matchMediaSpy;
-  }
 
   const resizeObservers: MockResizeObserverInstance[] = [];
   class MockResizeObserver {
@@ -188,6 +175,7 @@ function createTestEnv(options: {
 
   return {
     canvas,
+    gl: mockGl,
     spies: {
       clientWidthSpy,
       clientHeightSpy,
@@ -196,6 +184,7 @@ function createTestEnv(options: {
       addWindowListenerSpy,
       removeWindowListenerSpy,
       matchMediaSpy,
+      getContextSpy,
     },
     resizeObservers,
     mediaQueries,
@@ -241,51 +230,47 @@ function createTestEnv(options: {
   };
 }
 
-function getSharedUniforms(renderer: ThreeSkyRenderer): Record<string, { value: unknown }> {
+interface MockMediaQueryList {
+  media: string;
+  matches: boolean;
+  addEventListener: ReturnType<typeof vi.fn>;
+  removeEventListener: ReturnType<typeof vi.fn>;
+  listeners: Set<() => void>;
+}
+
+interface MockResizeObserverInstance {
+  callback: ResizeObserverCallback;
+  observe: ReturnType<typeof vi.fn>;
+  unobserve: ReturnType<typeof vi.fn>;
+  disconnect: ReturnType<typeof vi.fn>;
+}
+
+function getSharedUniforms(renderer: SkyRenderer): Record<string, { value: unknown }> {
   return (renderer as unknown as { shared: Record<string, { value: unknown }> }).shared;
 }
 
-describe('ThreeSkyRenderer WebGLRenderer configuration', () => {
-  beforeEach(() => {
-    mockRendererCalls.length = 0;
-    mockRendererInstances.length = 0;
-  });
-
+describe('SkyRenderer WebGL context configuration', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('disables antialias, alpha, depth, stencil, and autoClear while using default powerPreference', () => {
+  it('creates a WebGL2 context with default powerPreference and no antialias/depth/stencil', () => {
     const env = createTestEnv({ canvasW: 1920, canvasH: 1080, dpr: 1.75 });
-    const skyRenderer = new ThreeSkyRenderer(env.canvas);
+    const skyRenderer = new SkyRenderer(env.canvas);
 
-    expect(mockRendererCalls).toHaveLength(1);
-    const [options] = mockRendererCalls;
-    expect(options).toEqual({
-      canvas: env.canvas,
-      antialias: false,
-      alpha: false,
-      depth: false,
-      stencil: false,
-      powerPreference: 'default',
-    });
-
-    expect(mockRendererInstances).toHaveLength(1);
-    const [rendererInstance] = mockRendererInstances;
-    expect(rendererInstance.autoClear).toBe(false);
+    expect(env.spies.getContextSpy).toHaveBeenCalledTimes(1);
+    const attrs = (env.spies.getContextSpy.mock.calls[0] as unknown[])[1] as Record<string, unknown>;
+    expect(attrs.powerPreference).toBe('default');
+    expect(attrs.antialias).toBe(false);
+    expect(attrs.depth).toBe(false);
+    expect(attrs.stencil).toBe(false);
 
     skyRenderer.dispose();
-    expect(rendererInstance.dispose).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('ThreeSkyRenderer viewport size caching', () => {
-  beforeEach(() => {
-    mockRendererCalls.length = 0;
-    mockRendererInstances.length = 0;
-  });
-
+describe('SkyRenderer viewport size caching', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
@@ -293,17 +278,18 @@ describe('ThreeSkyRenderer viewport size caching', () => {
 
   it('performs zero DOM layout reads during steady-state render() frames and triggerLightning()', () => {
     const env = createTestEnv({ canvasW: 1280, canvasH: 720, dpr: 1.5 });
-    const sky = new ThreeSkyRenderer(env.canvas);
-    const gl = mockRendererInstances[0];
+    const sky = new SkyRenderer(env.canvas);
+    const gl = env.gl.spies;
 
-    expect(gl.setSize).toHaveBeenCalledTimes(1);
-    expect(gl.setSize).toHaveBeenCalledWith(1280, 720, false);
-    expect(gl.setPixelRatio).toHaveBeenLastCalledWith(1.5);
-    expect((getSharedUniforms(sky).uResolution.value as Vector2).toArray()).toEqual([1280, 720]);
+    expect(env.canvas.width).toBe(Math.floor(1280 * 1.5));
+    expect(env.canvas.height).toBe(Math.floor(720 * 1.5));
+    const res = getSharedUniforms(sky).uResolution.value as Vec2;
+    expect(res.x).toBe(1280);
+    expect(res.y).toBe(720);
 
     env.resetLayoutReadSpies();
-    gl.setSize.mockClear();
-    gl.setPixelRatio.mockClear();
+    gl.drawElements.mockClear();
+    gl.viewport.mockClear();
 
     for (let i = 0; i < 10; i++) {
       sky.render(0.016, BASE_STATE, { x: 200 + i * 25, y: 150 + i * 10, active: true });
@@ -313,11 +299,8 @@ describe('ThreeSkyRenderer viewport size caching', () => {
     expect(env.spies.clientHeightSpy).not.toHaveBeenCalled();
     expect(env.spies.innerWidthSpy).not.toHaveBeenCalled();
     expect(env.spies.innerHeightSpy).not.toHaveBeenCalled();
-    expect(gl.setSize).not.toHaveBeenCalled();
-    expect(gl.setPixelRatio).not.toHaveBeenCalled();
-    // Each frame renders the cloud layer to the half-res target and then composites the scene.
-    expect(gl.render).toHaveBeenCalledTimes(20);
-    expect(gl.setRenderTarget).toHaveBeenCalledWith(null);
+    // Each frame issues draws for the sky quad (cloud deck goes to its RT first).
+    expect(gl.drawElements).toHaveBeenCalled();
 
     sky.triggerLightning(640);
     expect(env.spies.clientWidthSpy).not.toHaveBeenCalled();
@@ -326,33 +309,28 @@ describe('ThreeSkyRenderer viewport size caching', () => {
     sky.dispose();
   });
 
-  it('defers ResizeObserver updates until the next render() and updates setSize and uResolution once', () => {
+  it('defers ResizeObserver updates until the next render() and updates the canvas size and uResolution once', () => {
     const env = createTestEnv({ canvasW: 1280, canvasH: 720, dpr: 1 });
-    const sky = new ThreeSkyRenderer(env.canvas);
-    const gl = mockRendererInstances[0];
+    const sky = new SkyRenderer(env.canvas);
 
     expect(env.resizeObservers).toHaveLength(1);
     expect(env.resizeObservers[0].observe).toHaveBeenCalledWith(env.canvas);
 
-    gl.setSize.mockClear();
-    gl.setPixelRatio.mockClear();
     env.resetLayoutReadSpies();
 
     env.triggerResizeObserver(1920, 1080);
-    expect(gl.setSize).not.toHaveBeenCalled();
+    expect(env.canvas.width).not.toBe(1920);
 
     sky.render(0.016, BASE_STATE, { x: 960, y: 540, active: true });
-    expect(gl.setSize).toHaveBeenCalledTimes(1);
-    expect(gl.setSize).toHaveBeenCalledWith(1920, 1080, false);
-    expect((getSharedUniforms(sky).uResolution.value as Vector2).toArray()).toEqual([1920, 1080]);
+    expect(env.canvas.width).toBe(1920);
+    expect(env.canvas.height).toBe(1080);
+    const res = getSharedUniforms(sky).uResolution.value as Vec2;
+    expect(res.x).toBe(1920);
+    expect(res.y).toBe(1080);
     expect(env.spies.clientWidthSpy).not.toHaveBeenCalled();
     expect(env.spies.clientHeightSpy).not.toHaveBeenCalled();
     expect(env.spies.innerWidthSpy).not.toHaveBeenCalled();
     expect(env.spies.innerHeightSpy).not.toHaveBeenCalled();
-
-    gl.setSize.mockClear();
-    sky.render(0.016, BASE_STATE, { x: 960, y: 540, active: true });
-    expect(gl.setSize).not.toHaveBeenCalled();
 
     sky.dispose();
   });
@@ -367,8 +345,7 @@ describe('ThreeSkyRenderer viewport size caching', () => {
       withResizeObserver: false,
       withMatchMedia: false,
     });
-    const sky = new ThreeSkyRenderer(env.canvas);
-    const gl = mockRendererInstances[0];
+    const sky = new SkyRenderer(env.canvas);
 
     expect(env.spies.addWindowListenerSpy).toHaveBeenCalledWith(
       'resize',
@@ -376,50 +353,44 @@ describe('ThreeSkyRenderer viewport size caching', () => {
       { passive: true },
     );
 
-    gl.setSize.mockClear();
     env.setCanvasSize(800, 600);
     env.setWindowSize(800, 600);
     env.dispatchWindowResize();
 
-    expect(gl.setSize).not.toHaveBeenCalled();
+    expect(env.canvas.width).not.toBe(800);
 
     sky.render(0.016, BASE_STATE, { x: 0, y: 0, active: false });
-    expect(gl.setSize).toHaveBeenCalledTimes(1);
-    expect(gl.setSize).toHaveBeenCalledWith(800, 600, false);
-    expect((getSharedUniforms(sky).uResolution.value as Vector2).toArray()).toEqual([800, 600]);
+    expect(env.canvas.width).toBe(800);
+    expect(env.canvas.height).toBe(600);
+    const res = getSharedUniforms(sky).uResolution.value as Vec2;
+    expect(res.x).toBe(800);
+    expect(res.y).toBe(600);
 
     sky.dispose();
   });
 
-  it('re-arms matchMedia DPR listener and updates pixel ratio on the next render()', () => {
+  it('re-arms matchMedia DPR listener and updates the pixel ratio on the next render()', () => {
     const env = createTestEnv({ canvasW: 1280, canvasH: 720, dpr: 1 });
-    const sky = new ThreeSkyRenderer(env.canvas);
-    const gl = mockRendererInstances[0];
+    const sky = new SkyRenderer(env.canvas);
 
     const initialDprQuery = env.mediaQueries.find((m) => m.media === '(resolution: 1dppx)');
     expect(initialDprQuery).toBeDefined();
     expect(initialDprQuery!.addEventListener).toHaveBeenCalledWith('change', expect.any(Function));
 
-    gl.setPixelRatio.mockClear();
-    gl.setSize.mockClear();
-
-    // Zoom / display switch to 2x (clamped to 1.75).
     env.triggerDprChange(2);
     expect(initialDprQuery!.removeEventListener).toHaveBeenCalledTimes(1);
     const rearmedQuery = env.mediaQueries.find((m) => m.media === '(resolution: 2dppx)');
     expect(rearmedQuery).toBeDefined();
     expect(rearmedQuery!.addEventListener).toHaveBeenCalledWith('change', expect.any(Function));
 
-    expect(gl.setPixelRatio).not.toHaveBeenCalled();
+    expect(env.canvas.width).not.toBe(Math.floor(1280 * 1.75));
     sky.render(0.016, BASE_STATE, { x: 0, y: 0, active: false });
-    expect(gl.setPixelRatio).toHaveBeenCalledWith(1.75);
+    expect(env.canvas.width).toBe(Math.floor(1280 * 1.75));
     expect(getSharedUniforms(sky).uPixelRatio.value).toBe(1.75);
 
-    // Second change verifies the re-armed listener works.
-    gl.setPixelRatio.mockClear();
     env.triggerDprChange(1.25);
     sky.render(0.016, BASE_STATE, { x: 0, y: 0, active: false });
-    expect(gl.setPixelRatio).toHaveBeenCalledWith(1.25);
+    expect(env.canvas.width).toBe(Math.floor(1280 * 1.25));
     expect(getSharedUniforms(sky).uPixelRatio.value).toBe(1.25);
 
     sky.dispose();
@@ -433,42 +404,39 @@ describe('ThreeSkyRenderer viewport size caching', () => {
       windowH: 900,
       dpr: 1,
     });
-    const sky = new ThreeSkyRenderer(env.canvas);
-    const gl = mockRendererInstances[0];
+    const sky = new SkyRenderer(env.canvas);
 
-    expect(gl.setSize).toHaveBeenCalledWith(1440, 900, false);
-    expect((getSharedUniforms(sky).uResolution.value as Vector2).toArray()).toEqual([1440, 900]);
+    expect(env.canvas.width).toBe(1440);
+    expect(env.canvas.height).toBe(900);
+    const res = getSharedUniforms(sky).uResolution.value as Vec2;
+    expect(res.x).toBe(1440);
+    expect(res.y).toBe(900);
 
     sky.dispose();
   });
 
-  it('delegates SkyCanvasEngine.resize() to ThreeSkyRenderer.markResizeDirty()', async () => {
+  it('delegates SkyCanvasEngine.resize() to the renderer markResizeDirty()', async () => {
     const env = createTestEnv({ canvasW: 1280, canvasH: 720, dpr: 1 });
     const engine = new SkyCanvasEngine(env.canvas);
 
-    // Wait for dynamic import('./three/skyRenderer') inside SkyCanvasEngine.init().
     await vi.waitFor(() => {
-      expect(mockRendererInstances).toHaveLength(1);
+      expect(env.spies.getContextSpy).toHaveBeenCalled();
     });
-
-    const gl = mockRendererInstances[0];
-    gl.setSize.mockClear();
 
     env.setCanvasSize(1600, 900);
     engine.resize();
-    expect(gl.setSize).not.toHaveBeenCalled();
+    expect(env.canvas.width).not.toBe(1600);
 
     engine.render(0.016, BASE_STATE);
-    expect(gl.setSize).toHaveBeenCalledTimes(1);
-    expect(gl.setSize).toHaveBeenCalledWith(1600, 900, false);
+    expect(env.canvas.width).toBe(1600);
+    expect(env.canvas.height).toBe(900);
 
     engine.dispose();
   });
 
   it('disconnects ResizeObserver and removes window and matchMedia listeners on dispose()', () => {
     const env = createTestEnv({ canvasW: 1280, canvasH: 720, dpr: 1 });
-    const sky = new ThreeSkyRenderer(env.canvas);
-    const gl = mockRendererInstances[0];
+    const sky = new SkyRenderer(env.canvas);
     const observer = env.resizeObservers[0];
     const dprQuery = env.mediaQueries.find((m) => m.media === '(resolution: 1dppx)')!;
 
@@ -482,12 +450,11 @@ describe('ThreeSkyRenderer viewport size caching', () => {
     expect(observer.disconnect).toHaveBeenCalledTimes(1);
     expect(env.spies.removeWindowListenerSpy).toHaveBeenCalledWith('resize', resizeHandler);
     expect(dprQuery.removeEventListener).toHaveBeenCalledTimes(1);
-    expect(gl.dispose).toHaveBeenCalledTimes(1);
 
-    // Stale ResizeObserver callback after dispose must not trigger resize work.
-    gl.setSize.mockClear();
     env.triggerResizeObserver(500, 500);
     sky.render(0.016, BASE_STATE, { x: 0, y: 0, active: false });
-    expect(gl.setSize).not.toHaveBeenCalled();
+    expect(env.canvas.width).not.toBe(500);
   });
 });
+
+

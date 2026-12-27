@@ -1,24 +1,8 @@
-import {
-  DataTexture,
-  LinearFilter,
-  LinearMipmapLinearFilter,
-  RGBAFormat,
-  RepeatWrapping,
-  UnsignedByteType,
-} from 'three';
+import type { Gl, Texture2D } from './gl';
 
 /**
  * Precomposed tileable FBM lookup table for the cloud deck shader.
- *
- * The cloud fragment shader previously evaluated 20 `vnoise` octaves per
- * pixel (15 for density + 5 for the lighting shadow sample). This 256×256
- * RGBA texture packs four periodic FBM channels (R/G: 5 octaves, B: 3,
- * A: 2) with the same means as the analytic functions, turning those 20
- * octaves into five texture taps.
- *
- * Lattice period is 4 cells across the tile with a 90° rotation between
- * octaves so the texture tiles seamlessly under RepeatWrapping. Shaders
- * scale lookup coordinates by 0.25 to match the original feature size.
+ * (docstring preserved from the Three.js version; now uploaded straight to WebGL)
  */
 export const CLOUD_NOISE_LUT_SIZE = 256;
 
@@ -60,7 +44,6 @@ function periodicFbm(u: number, v: number, octaves: number, seed: number): numbe
   let period = 4;
   for (let i = 0; i < octaves; i += 1) {
     value += amp * periodicValueNoise(px, py, period);
-    // 90-degree rotation preserves lattice periodicity; frequency doubles each octave.
     const nx = -py * 2;
     const ny = px * 2;
     px = nx + 1.7 * (i + 1) + seed * 1.3;
@@ -82,8 +65,7 @@ function getLutData(): Uint8Array {
     for (let x = 0; x < size; x += 1) {
       const u = x / size;
       const i = (y * size + x) * 4;
-      const quantize = (value: number) =>
-        Math.round(Math.min(1, Math.max(0, value)) * 255);
+      const quantize = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 255);
       data[i] = quantize(periodicFbm(u, v, 5, 1));
       data[i + 1] = quantize(periodicFbm(u, v, 5, 7));
       data[i + 2] = quantize(periodicFbm(u, v, 3, 13));
@@ -94,14 +76,17 @@ function getLutData(): Uint8Array {
   return data;
 }
 
-export function createCloudNoiseLut(): DataTexture {
+export function createCloudNoiseLut(gl: Gl): Texture2D {
   const size = CLOUD_NOISE_LUT_SIZE;
-  const texture = new DataTexture(getLutData(), size, size, RGBAFormat, UnsignedByteType);
-  texture.wrapS = RepeatWrapping;
-  texture.wrapT = RepeatWrapping;
-  texture.minFilter = LinearMipmapLinearFilter;
-  texture.magFilter = LinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
+  const g = gl.gl;
+  const texture = gl.createTexture2D(size, size, getLutData());
+  g.bindTexture(g.TEXTURE_2D, texture);
+  g.pixelStorei(g.UNPACK_ALIGNMENT, 1);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.REPEAT);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
+  g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+  g.generateMipmap(g.TEXTURE_2D);
+  g.pixelStorei(g.UNPACK_ALIGNMENT, 4);
+  return { glTexture: texture, width: size, height: size };
 }

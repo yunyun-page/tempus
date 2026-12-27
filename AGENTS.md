@@ -3,7 +3,7 @@ Last updated: 2026-12-26 | Base commit: ccc1471
 # AGENTS.md
 
 ## Project Overview
-Tempus is a browser-only, real-time sky and weather dashboard: a Vite + TypeScript + Three.js frontend served as static assets on Cloudflare Workers at `tempus.yunyun.page`. It renders a time-of-day/weather-driven WebGL sky with a CSS gradient fallback, live weather from Open-Meteo, IP/GPS location with BigDataCloud reverse geocoding, bilingual `ko`/`en` UI, and WCAG-oriented interactive chrome.
+Tempus is a browser-only, real-time sky and weather dashboard: a Vite + TypeScript raw WebGL2 frontend (no rendering library) served as static assets on Cloudflare Workers at `tempus.yunyun.page`. It renders a time-of-day/weather-driven WebGL sky with a CSS gradient fallback, live weather from Open-Meteo, IP/GPS location with BigDataCloud reverse geocoding, bilingual `ko`/`en` UI, and WCAG-oriented interactive chrome.
 
 ## Directory Map
 | Path | Responsibility |
@@ -11,7 +11,7 @@ Tempus is a browser-only, real-time sky and weather dashboard: a Vite + TypeScri
 | `index.html` | App shell, HUD/modal/panel markup, CSP-relevant external font links (SRI-pinned). |
 | `src/main.ts` | Bootstrap, state orchestration, rAF loop wiring, chrome visibility, event listeners. |
 | `src/engine/` | Solar math, sky keyframes/palette, weather service & TTL cache, nowcast/state-persistence helpers, `SkyCanvasEngine` facade. |
-| `src/engine/three/` | Three.js WebGL sky/cloud/weather shaders, wind system, renderer. |
+| `src/engine/three/` | Raw WebGL2 sky/cloud/weather shaders, wind system, renderer (no Three.js). |
 | `src/ui/` | HUD, GlobeModal, WeatherTestPanel, DynamicBrandLogo, i18n, live region, chrome inert helpers. |
 | `src/utils/` | FrameScheduler, idleAutoHide, visibilityPoller, autoUpdate, motionPreference, asyncFonts, qualityTier, urlState. |
 | `src/styles/main.css` | Adaptive ink tokens, HUD/panel/modal layout, reflow and reduced-motion styles. |
@@ -50,7 +50,7 @@ Verified from `package.json` and workflows (Node `>=22.12.0`; CI uses Node 24):
 - **CSP**: `public/_headers` restricts `connect-src` to `api.open-meteo.com`, `api.bigdatacloud.net`, `get.geojs.io`, `cloudflareinsights.com`, and `style-src`/`font-src` to `cdn.jsdelivr.net`, `fonts.googleapis.com`, `fonts.gstatic.com`. External font links in `index.html` must keep commit-SHA pinning + `sha384` `integrity` + `crossorigin="anonymous"` (enforced by `src/__tests__/indexHtml.test.ts`). `src/utils/asyncFonts.ts` promotes `media="print"` font links to `media="all"` without inline handlers.
 - **i18n & accessibility**: `src/ui/i18n.ts` is the source of truth for `ko`/`en` text and ARIA labels; `index.html` initial `lang="ko"` strings are localized at runtime. Shared polite live region is `#sr-status-region` (`src/ui/liveRegion.ts`). Hidden chrome uses `inert` via `src/ui/chromeVisibility.ts`; `GlobeModal` toggles `inert` on `#app-hud` in `open()`/`close()`.
 - **Motion & idle**: `src/utils/motionPreference.ts` persists `tempus_motion_v1` (`auto`|`reduced`|`full`); `src/utils/idleAutoHide.ts` owns the single timestamped 250ms idle timer with `isSuspended` injection; `keydown`/`focusin` wake chrome without altering pointer hover state.
-- **Render budget & GPU**: `src/utils/frameScheduler.ts` paces rAF to `getTargetFps` (30 fps calm, 60 fps precipitation/preview/transitions) and `setPaused(true)` while `GlobeModal` is open; `SkyCanvasEngine` requests `powerPreference: 'default'`. Cloud shader noise comes from a 256×256 tileable FBM LUT (`src/engine/three/cloudNoiseLut.ts`) and clouds render into a 0.5× `WebGLRenderTarget` composited over the sky; glass rain droplets/frost are static quad geometries with stateless vertex-shader animation (no per-pixel droplet loops).
+- **Render budget & GPU**: `src/utils/frameScheduler.ts` paces rAF to `getTargetFps` (30 fps calm, 60 fps precipitation/preview/transitions) and `setPaused(true)` while `GlobeModal` is open; `SkyCanvasEngine` requests `powerPreference: 'default'`. Cloud shader noise comes from a 256×256 tileable FBM LUT (`src/engine/three/cloudNoiseLut.ts`) and clouds render into a 0.5× framebuffer composited over the sky; glass rain droplets/frost are static quad geometries with stateless vertex-shader animation (no per-pixel droplet loops).
 - **LocalStorage keys** (verified): `tempus_lang_v1`, `tempus_autohide_v1`, `tempus_lowlight_v1`, `tempus_motion_v1`, `tempus_city_v1`, `tempus_weather_snapshot_v1`, `tempus_geocode_v1`. **SessionStorage keys**: `tempus_reloaded_build_v1`, `tempus_just_updated_v1`.
 - **Auto-update**: `vite.config.ts` emits `dist/version.json` with `buildId`; `src/utils/autoUpdate.ts` polls it every 30 min (revalidating via `cache: 'no-cache'`) and reloads on new build. `sourcemap: false`.
 - **CI/CD pinning**: GitHub Actions in `.github/workflows/*.yml` are pinned to 40-char commit SHAs; `.github/dependabot.yml` updates `github-actions` weekly. `ci.yml` runs on PRs to `main` only; `deploy.yml` is the sole verification + deploy pipeline on push to `main` and uses `npm run build:vite` after `typecheck`; both ignore `docs/**` and `*.md` paths. Deploy uses `npx --yes wrangler@4.171.1 deploy`.

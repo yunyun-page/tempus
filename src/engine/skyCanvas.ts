@@ -1,4 +1,4 @@
-import type { ThreeSkyRenderer, SkyRenderState } from './three/skyRenderer';
+import type { SkyRenderer, SkyRenderState } from './three/skyRenderer';
 import type { QualityTier } from '../utils/qualityTier';
 
 export type { SkyRenderState };
@@ -9,8 +9,8 @@ export interface SkyCanvasEngineOptions {
 }
 
 /**
- * Seamless facade over the Three.js sky engine. The CSS gradient + HUD
- * paint immediately (0ms); the three.js chunk loads asynchronously and the
+ * Seamless facade over the raw WebGL2 sky engine. The CSS gradient + HUD
+ * paint immediately (0ms); the renderer chunk loads asynchronously and the
  * canvas fades in (1s ease-out) only after its first frames render. With
  * reduced motion, no WebGL, an init failure or a lost context the facade
  * pauses or stays inert and the CSS sky remains as the silent fallback.
@@ -19,7 +19,7 @@ export class SkyCanvasEngine {
   public ready = false;
   public failed = false;
 
-  private renderer: ThreeSkyRenderer | null = null;
+  private renderer: SkyRenderer | null = null;
   private disposed = false;
   private webglSupported: boolean;
   private reducedMotion: boolean;
@@ -90,7 +90,7 @@ export class SkyCanvasEngine {
           return;
         }
         if (!this.renderer) {
-          this.renderer = new mod.ThreeSkyRenderer(this.canvas, {
+          this.renderer = new mod.SkyRenderer(this.canvas, {
             qualityTier: this.qualityTier,
           });
         }

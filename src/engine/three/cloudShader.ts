@@ -1,6 +1,5 @@
-import { ShaderMaterial, type DataTexture, type IUniform } from 'three';
+import type { ShaderMaterialSpec, Texture2D } from './gl';
 import { MOUSE_DISPLACE_GLSL } from './glslNoise';
-import { createCloudNoiseLut } from './cloudNoiseLut';
 import { QUAD_VERTEX_SHADER } from './shaderCommon';
 
 /**
@@ -154,10 +153,10 @@ void main() {
 `;
 
 export function createCloudMaterial(
-  shared: Record<string, IUniform>,
-  noiseLut: DataTexture = createCloudNoiseLut(),
-): ShaderMaterial {
-  return new ShaderMaterial({
+  shared: Record<string, { value: unknown }>,
+  noiseLut: Texture2D,
+): ShaderMaterialSpec {
+  return {
     vertexShader: QUAD_VERTEX_SHADER,
     fragmentShader: CLOUD_FRAGMENT_SHADER,
     uniforms: {
@@ -185,5 +184,7 @@ export function createCloudMaterial(
     transparent: true,
     depthWrite: false,
     depthTest: false,
-  });
+    blending: 'normal',
+    side: 'front',
+  };
 }

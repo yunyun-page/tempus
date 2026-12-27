@@ -12,10 +12,12 @@ import {
   type IUniform,
   type Scene,
   Vector2,
-} from 'three';
+} from './compat';
 import type { SkyRenderState } from './skyRenderer';
 import type { WindFrame } from './windSystem';
 import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
+import type { Gl } from './gl';
+import { drawObject, modelMatsFor } from './glAdapter';
 
 export interface PhenomenaLevels {
   hail: number;
@@ -1023,6 +1025,32 @@ export class WeatherSystem {
     if (flashIntensity < 0.02) {
       this.bolt.visible = false;
     }
+  }
+
+  /** Draws every weather layer in renderOrder (fog 9, rain 10, snow/dust 11, bolt 12, frost 20, droplets 21). */
+  public drawAll(
+    gl: Gl,
+    view: Float32Array,
+    proj: Float32Array,
+    cx: number,
+    cy: number,
+    cz: number,
+    screen: boolean,
+  ): void {
+    const model = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    const base = { model, modelView: view, view, proj, cameraX: cx, cameraY: cy, cameraZ: cz };
+    const draw = (mesh: Mesh, material: ShaderMaterial | MeshBasicMaterial, mm?: { model: Float32Array; modelView: Float32Array }) => {
+      if (!mesh.visible) return;
+      drawObject(gl, mesh, material, mm ? { ...base, model: mm.model, modelView: mm.modelView } : base, screen);
+    };
+    const fogM = modelMatsFor(this.fogMesh, view);
+    draw(this.fogMesh, this.fogMaterial, fogM);
+    draw(this.rain, this.rainMaterial);
+    draw(this.snow, this.snowMaterial);
+    draw(this.dust, this.dustMaterial);
+    draw(this.bolt, this.boltMaterial);
+    draw(this.glassFrost, this.glassFrostMaterial);
+    draw(this.glassDroplets, this.glassDropletMaterial);
   }
 
   public dispose(): void {
