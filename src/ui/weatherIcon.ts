@@ -26,10 +26,7 @@ export function weatherIconSrc(condition: WeatherCondition, isDay: boolean): str
   return `/icons/weather/${weatherIconName(condition, isDay)}.svg`;
 }
 
-/**
- * URL for the static (no-animation) SVG used under prefers-reduced-motion.
- * Falls back to the animated file name for conditions without a static twin.
- */
+/** URL for the static (no-animation) SVG used under prefers-reduced-motion. */
 export function weatherIconStaticSrc(condition: WeatherCondition, isDay: boolean): string {
   return `/icons/weather/static/${weatherIconName(condition, isDay)}.svg`;
 }

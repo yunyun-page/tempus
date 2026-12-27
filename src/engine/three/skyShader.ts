@@ -1,5 +1,6 @@
 import { ShaderMaterial, type IUniform } from 'three';
 import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
+import { QUAD_VERTEX_SHADER } from './shaderCommon';
 
 /**
  * Fullscreen sky shader: a physically-flavoured atmosphere gradient
@@ -8,18 +9,6 @@ import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
  * meteors, sheet-lightning illumination, rain mist and final dithering
  * to hide 8-bit banding in dark skies.
  */
-export const SKY_VERTEX_SHADER = /* glsl */ `
-varying vec2 vUv;
-varying vec3 vWorldDirection;
-
-void main() {
-  vUv = uv;
-  vec4 worldPos = modelMatrix * vec4(position, 1.0);
-  vWorldDirection = worldPos.xyz - cameraPosition;
-  gl_Position = projectionMatrix * viewMatrix * worldPos;
-}
-`;
-
 export const SKY_FRAGMENT_SHADER = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vWorldDirection;
@@ -277,7 +266,7 @@ void main() {
 
 export function createSkyMaterial(shared: Record<string, IUniform>): ShaderMaterial {
   return new ShaderMaterial({
-    vertexShader: SKY_VERTEX_SHADER,
+    vertexShader: QUAD_VERTEX_SHADER,
     fragmentShader: SKY_FRAGMENT_SHADER,
     uniforms: {
       uTime: shared.uTime,
