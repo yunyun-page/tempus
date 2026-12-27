@@ -35,7 +35,7 @@ Verified from `package.json` and workflows (Node `>=22.12.0`; CI uses Node 24):
 - `npm run build:vite` — `vite build` only (CI/deploy after a separate `npm run typecheck`)
 - `npm run build` — `tsc --noEmit && vite build`
 - `npm run preview` — `vite preview`
-- `npm run deploy` / `npx --no-install wrangler deploy` — Cloudflare Workers deploy
+- `npm run deploy` / `npx --yes wrangler@4.171.1 deploy` — Cloudflare Workers deploy (`wrangler` is not a project dependency; fetched on demand at deploy time)
 - `npm audit --audit-level=high` — dependency audit (CI/deploy)
 - No `lint` script is defined in `package.json`.
 
@@ -53,4 +53,4 @@ Verified from `package.json` and workflows (Node `>=22.12.0`; CI uses Node 24):
 - **Render budget & GPU**: `src/utils/frameScheduler.ts` paces rAF to `getTargetFps` (30 fps calm, 60 fps precipitation/preview/transitions) and `setPaused(true)` while `GlobeModal` is open; `SkyCanvasEngine` requests `powerPreference: 'default'`. Cloud shader noise comes from a 256×256 tileable FBM LUT (`src/engine/three/cloudNoiseLut.ts`) and clouds render into a 0.5× `WebGLRenderTarget` composited over the sky; glass rain droplets/frost are static quad geometries with stateless vertex-shader animation (no per-pixel droplet loops).
 - **LocalStorage keys** (verified): `tempus_lang_v1`, `tempus_autohide_v1`, `tempus_lowlight_v1`, `tempus_motion_v1`, `tempus_city_v1`, `tempus_weather_snapshot_v1`, `tempus_geocode_v1`. **SessionStorage keys**: `tempus_reloaded_build_v1`, `tempus_just_updated_v1`.
 - **Auto-update**: `vite.config.ts` emits `dist/version.json` with `buildId`; `src/utils/autoUpdate.ts` polls it every 30 min (revalidating via `cache: 'no-cache'`) and reloads on new build. `sourcemap: false`.
-- **CI/CD pinning**: GitHub Actions in `.github/workflows/*.yml` are pinned to 40-char commit SHAs; `.github/dependabot.yml` updates `github-actions` weekly. `ci.yml` runs on PRs to `main` only; `deploy.yml` is the sole verification + deploy pipeline on push to `main` and uses `npm run build:vite` after `typecheck`; both ignore `docs/**` and `*.md` paths. Deploy uses `npx --no-install wrangler deploy`.
+- **CI/CD pinning**: GitHub Actions in `.github/workflows/*.yml` are pinned to 40-char commit SHAs; `.github/dependabot.yml` updates `github-actions` weekly. `ci.yml` runs on PRs to `main` only; `deploy.yml` is the sole verification + deploy pipeline on push to `main` and uses `npm run build:vite` after `typecheck`; both ignore `docs/**` and `*.md` paths. Deploy uses `npx --yes wrangler@4.171.1 deploy`.

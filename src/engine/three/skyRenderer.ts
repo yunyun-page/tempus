@@ -520,7 +520,7 @@ export class ThreeSkyRenderer {
       }
     }
 
-    // Cloud cover with per-condition floors (mirrors the old 2D engine).
+    // Cloud cover with per-condition floors.
     const cloud = stepCloudOpacity(this.cloudOpacity, state.condition, state.cloudCover, dt);
     const cover = cloud.cover;
     uniforms.uCloudCover.value = cover;

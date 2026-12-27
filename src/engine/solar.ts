@@ -365,7 +365,7 @@ export function getMoonPhase(date: Date): number {
 
 /**
  * Approximate sun altitude for a display hour (used when previewing a
- * phase-tick sky, where the real solar elevation no longer applies).
+ * forecast hour, where the real solar elevation no longer applies).
  * Peaks near `peakAltDeg` at midday and dips below the horizon at night.
  */
 export function estimateSunAltitudeDeg(
