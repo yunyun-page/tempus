@@ -1,5 +1,5 @@
 import type { ShaderMaterialSpec } from './gl';
-import { MOUSE_DISPLACE_GLSL, NOISE_GLSL } from './glslNoise';
+import { NOISE_GLSL } from './glslNoise';
 import { QUAD_VERTEX_SHADER } from './shaderCommon';
 
 /**
@@ -38,8 +38,6 @@ uniform float uOvercast;
 
 ${NOISE_GLSL}
 
-${MOUSE_DISPLACE_GLSL}
-
 float hash31(vec3 p) {
   p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
   p *= 17.0;
@@ -47,9 +45,8 @@ float hash31(vec3 p) {
 }
 
 void main() {
-  // Subtle cursor refraction: displaced UV drives the palette/mist/flash,
-  // and a matching view-direction wobble shimmers sun, moon and stars.
-  vec2 duv = mouseDisplace(vUv);
+  // Mouse-follow refraction removed; UVs drive the palette/mist/flash directly.
+  vec2 duv = vUv;
   // Heat shimmer only in the lowest band (below the clock/dashboard area
   // of interest the DOM text itself is never distorted — canvas only).
   duv.y += sin(duv.x * 140.0 + uTime * 5.0) * 0.0024 * uHeatHaze
@@ -291,9 +288,6 @@ export function createSkyMaterial(shared: Record<string, { value: unknown }>): S
       uRainbow: shared.uRainbow,
       uHeatHaze: shared.uHeatHaze,
       uOvercast: shared.uOvercast,
-      uMouseUv: shared.uMouseUv,
-      uMouseVel: shared.uMouseVel,
-      uMouseSpeed: shared.uMouseSpeed,
     },
     transparent: false,
     depthWrite: false,

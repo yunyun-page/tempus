@@ -1,5 +1,4 @@
 import type { ShaderMaterialSpec, Texture2D } from './gl';
-import { MOUSE_DISPLACE_GLSL } from './glslNoise';
 import { QUAD_VERTEX_SHADER } from './shaderCommon';
 
 /**
@@ -25,7 +24,6 @@ uniform vec3 uPalette2;
 uniform vec3 uPalette3;
 uniform vec2 uWindOffset;
 uniform float uWarpClock;
-uniform vec2 uMouse;
 uniform float uFlash;
 uniform vec2 uFlashPos;
 uniform float uCloudShade;
@@ -47,8 +45,6 @@ float fbm3(vec2 p) {
 float fbm2(vec2 p) {
   return texture2D(uNoiseLut, p * 0.25).a;
 }
-
-${MOUSE_DISPLACE_GLSL}
 
 float cloudDensity(vec2 puv) {
   // Slow internal morph only (condensation drift over tens of seconds);
@@ -74,8 +70,8 @@ void main() {
   if (uOpacity < 0.003) discard;
 
   float aspect = uResolution.x / max(uResolution.y, 1.0);
-  vec2 duv = mouseDisplace(vUv);
-  vec3 rayDir = normalize(vWorldDirection + vec3((duv - vUv) * 1.6, 0.0));
+  vec2 duv = vUv;
+  vec3 rayDir = normalize(vWorldDirection);
 
   float uvFade = mix(0.45, 1.0, smoothstep(0.0, 0.30, duv.y));
   float horizonFade = smoothstep(-0.01, 0.12, rayDir.y);
@@ -85,7 +81,6 @@ void main() {
   // Perspective projection onto the overhead cloud plane.
   float horizonOffset = 0.13;
   vec2 cloudUV = rayDir.xz / (max(rayDir.y, 0.0) + horizonOffset);
-  cloudUV += (uMouse * vec2(aspect, 1.0)) * 0.012;
 
   float dens = cloudDensity(cloudUV);
   float thr = mix(0.92, 0.30, uCloudCover);
@@ -171,12 +166,8 @@ export function createCloudMaterial(
       uPalette3: shared.uPalette3,
       uWindOffset: shared.uWindOffset,
       uWarpClock: shared.uWarpClock,
-      uMouse: shared.uMouse,
       uFlash: shared.uFlash,
       uFlashPos: shared.uFlashPos,
-      uMouseUv: shared.uMouseUv,
-      uMouseVel: shared.uMouseVel,
-      uMouseSpeed: shared.uMouseSpeed,
       uCloudShade: shared.uCloudShade,
       uCloudSeed: shared.uCloudSeed,
       uOvercast: shared.uOvercast,
