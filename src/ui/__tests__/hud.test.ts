@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { interpolateSky } from '../../engine/skyPalette';
 import { getLocalTimeParts } from '../../engine/solar';
-import type { LocationInfo } from '../../engine/weatherService';
+import type { HourlyForecastPoint, LocationInfo } from '../../engine/weatherService';
 import { I18N } from '../i18n';
 import { HudController, type HudUpdateInput } from '../hud';
 
@@ -14,6 +14,8 @@ class FakeElement {
   attrs: Record<string, string> = {};
   className = '';
   textContent = '';
+  hidden = false;
+  private parent: FakeElement | null = null;
   private _innerHTML = '';
   innerHTMLSetCount = 0;
   children: unknown[] = [];
@@ -43,6 +45,21 @@ class FakeElement {
 
   setAttribute(name: string, value: string): void {
     this.attrs[name] = value;
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attrs[name] ?? null;
+  }
+
+  appendChild(child: FakeElement): void {
+    child.parent = this;
+    this.children.push(child);
+  }
+
+  remove(): void {
+    if (!this.parent) return;
+    this.parent.children = this.parent.children.filter((c) => c !== this);
+    this.parent = null;
   }
 
   addEventListener(type: string, fn: (e: unknown) => void): void {
@@ -198,6 +215,83 @@ describe('HudController', () => {
       ([id]) => id === 'hud-clock-hm',
     ).length;
     expect(clockLookupsAfter).toBe(clockLookupsBefore);
+  });
+
+  it('reuses forecast chip DOM nodes across hourly refreshes, selection changes, and language switches', () => {
+    const { elements, createElement } = installFakeDocument();
+    const hud = new HudController();
+    const base = makeInput();
+    const hours: HourlyForecastPoint[] = [
+      {
+        hour: 13,
+        dateKey: '2026-12-27',
+        temperatureC: 21.4,
+        precipitationProbability: 5,
+        precipitationMm: 0,
+        weatherCode: 1,
+        cloudCover: 30,
+        windSpeedMs: 1,
+        isDay: true,
+      },
+      {
+        hour: 14,
+        dateKey: '2026-12-27',
+        temperatureC: 22.1,
+        precipitationProbability: 40,
+        precipitationMm: 1.2,
+        weatherCode: 61,
+        cloudCover: 90,
+        windSpeedMs: 2,
+        isDay: true,
+      },
+    ];
+
+    hud.update({ ...base, upcomingHours: hours, selectedForecastHour: null });
+    const strip = elements.get('hud-forecast-strip')!;
+    expect(strip.innerHTMLSetCount).toBe(0);
+    expect(strip.children).toHaveLength(3);
+    const [nowBtn, firstChip, secondChip] = strip.children as FakeElement[];
+    expect(nowBtn.dataset.forecastHour).toBe('now');
+    expect(nowBtn.dataset.selected).toBe('true');
+    expect(nowBtn.querySelector('.forecast-chip-hour')?.textContent).toBe(I18N.ko.forecastNowLabel);
+    expect(firstChip.dataset.forecastHour).toBe('13');
+    expect(firstChip.dataset.selected).toBe('false');
+    expect(firstChip.querySelector('.forecast-chip-temp')?.textContent).toBe('21°');
+    expect(firstChip.querySelector('.forecast-chip-pop')?.hidden).toBe(true);
+    expect(secondChip.querySelector('.forecast-chip-pop')?.textContent).toBe('40%');
+    expect(secondChip.querySelector('.forecast-chip-pop')?.hidden).toBe(false);
+    expect(secondChip.querySelector('.forecast-chip-icon')?.getAttribute('src')).toBe(
+      '/icons/weather/rain.svg',
+    );
+
+    const createdBefore = createElement.mock.calls.length;
+    hud.update({ ...base, upcomingHours: hours, selectedForecastHour: 14 });
+    expect(createElement.mock.calls.length).toBe(createdBefore);
+    expect(firstChip.dataset.selected).toBe('false');
+    expect(secondChip.dataset.selected).toBe('true');
+    expect(elements.get('hud-forecast-hint')?.textContent).toContain('14:00');
+
+    const refreshed = hours.map((h) => ({ ...h, temperatureC: h.temperatureC + 1 }));
+    hud.update({ ...base, upcomingHours: refreshed, selectedForecastHour: 14 });
+    expect(createElement.mock.calls.length).toBe(createdBefore);
+    expect(strip.children[1]).toBe(firstChip);
+    expect(firstChip.querySelector('.forecast-chip-temp')?.textContent).toBe('22°');
+
+    hud.update({ ...base, lang: 'en', upcomingHours: refreshed, selectedForecastHour: 14 });
+    expect(createElement.mock.calls.length).toBe(createdBefore);
+    expect(nowBtn.querySelector('.forecast-chip-hour')?.textContent).toBe(I18N.en.forecastNowLabel);
+    expect(secondChip.getAttribute('aria-label')).toContain('Rain');
+    expect(strip.innerHTMLSetCount).toBe(0);
+
+    hud.update({
+      ...base,
+      lang: 'en',
+      upcomingHours: refreshed.slice(0, 1),
+      selectedForecastHour: null,
+    });
+    expect(strip.children).toHaveLength(2);
+    expect(strip.children[1]).toBe(firstChip);
+    expect(nowBtn.dataset.selected).toBe('true');
   });
 
   it('adds the precip column only while precipitation is falling', () => {
