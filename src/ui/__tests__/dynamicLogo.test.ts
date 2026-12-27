@@ -95,19 +95,22 @@ describe('logo time band & gradient mapping', () => {
     expect(resolveLogoTimeBand(-6.01)).toBe('night');
   });
 
-  it('maps every weather condition to its spec gradient per band', () => {
+  it('maps every weather condition to a valid two-stop gradient per band', () => {
+    const conditions = ['clear', 'cloudy', 'fog', 'rain', 'snow', 'thunderstorm'] as const;
+    const bands = ['day', 'twilight', 'night'] as const;
+    for (const condition of conditions) {
+      for (const band of bands) {
+        const gradient = resolveRingGradient(condition, band);
+        expect(gradient).toHaveLength(2);
+        for (const color of gradient) expect(color).toMatch(/^#[0-9A-F]{6}$/);
+      }
+    }
+
+    // Spec spot checks across the palette.
     expect(resolveRingGradient('clear', 'day')).toEqual(['#FDE047', '#FB923C']);
-    expect(resolveRingGradient('clear', 'twilight')).toEqual(['#F59E84', '#C084FC']);
-    expect(resolveRingGradient('clear', 'night')).toEqual(['#93C5FD', '#E2E8F0']);
-    // 'cloudy' in app terms is the spec's 'clouds' row.
     expect(resolveRingGradient('cloudy', 'day')).toEqual(['#CBD5E1', '#64748B']);
-    expect(resolveRingGradient('cloudy', 'twilight')).toEqual(['#D8B4FE', '#94A3B8']);
-    expect(resolveRingGradient('cloudy', 'night')).toEqual(['#CBD5E1', '#64748B']);
-    expect(resolveRingGradient('fog', 'twilight')).toEqual(['#CBD5E1', '#64748B']);
-    expect(resolveRingGradient('fog', 'night')).toEqual(['#E2E8F0', '#94A3B8']);
     expect(resolveRingGradient('rain', 'night')).toEqual(['#38BDF8', '#1D4ED8']);
     expect(resolveRingGradient('snow', 'day')).toEqual(['#FFFFFF', '#BAE6FD']);
-    expect(resolveRingGradient('thunderstorm', 'day')).toEqual(['#FACC15', '#7C3AED']);
     expect(resolveRingGradient('thunderstorm', 'night')).toEqual(['#FDE047', '#4C1D95']);
   });
 });

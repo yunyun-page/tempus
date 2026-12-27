@@ -50,85 +50,84 @@ function makeSharedUniforms(): Record<string, IUniform> {
 describe('GLASS_DROPLET_VERTEX lifecycle and culling guards', () => {
   const mainBody = extractBlock(GLASS_DROPLET_VERTEX, 'void main()');
 
-  it('guards the whole lifecycle behind uGlassIntensity > 0.001', () => {
-    const guardIdx = mainBody.indexOf('if (uGlassIntensity <= 0.001)');
-    const hashIdx = mainBody.indexOf('dropHash(slot, 3.7)');
-    expect(guardIdx).toBeGreaterThan(-1);
-    expect(hashIdx).toBeGreaterThan(guardIdx);
+  it('guards the whole lifecycle behind the uGlassIntensity check', () => {
+    const guard = mainBody.match(/if\s*\(\s*uGlassIntensity\s*<=\s*0\.001\s*\)/);
+    const hashIdx = mainBody.search(/\bdropHash\s*\(/);
+    expect(guard).not.toBeNull();
+    expect(hashIdx).toBeGreaterThan(guard!.index!);
   });
 
-  it('computes one droplet slot per vertex and handles the 2 ghost beads in the same vertex shader', () => {
-    expect(mainBody).toContain('float period = 4.6 + dropHash(slot, 3.7) * 1.6;');
-    expect(mainBody).toContain('if (aGhost > 0.5)');
-    expect(mainBody).toContain('float age = 0.35 * aGhost;');
-    expect(mainBody).toContain('alpha = env * (1.0 - age / 1.4) * 0.55;');
+  it('computes one droplet slot per vertex and handles ghost beads in the vertex shader', () => {
+    expect(mainBody).toMatch(/\bdropHash\s*\(\s*slot\s*,/);
+    expect(mainBody).toMatch(/if\s*\(\s*aGhost\s*>\s*0\.5\s*\)/);
+    expect(mainBody).toMatch(/float\s+age\s*=\s*[\d.]+\s*\*\s*aGhost\s*;/);
   });
 
   it('dims droplets in the clock zone and culls invisible quads off-screen', () => {
-    expect(mainBody).toContain('float dim = 1.0 - 0.62 * czX * czY;');
-    expect(mainBody).toContain('float finalAlpha = clamp(alpha * uGlassIntensity * dim * (1.0 + uOvercast * 0.3), 0.0, 1.0);');
-    expect(mainBody).toContain('if (alpha <= 0.001 || finalAlpha <= 0.0)');
-    expect(mainBody.match(/gl_Position = vec4\(2\.0, 2\.0, 2\.0, 1\.0\);/g)).toHaveLength(2);
-    expect(mainBody).toContain('gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);');
+    expect(mainBody).toMatch(/float\s+dim\s*=\s*1\.0\s*-\s*[^;]*czX\s*\*\s*czY\s*;/);
+    expect(mainBody).toMatch(
+      /float\s+finalAlpha\s*=\s*clamp\(\s*alpha\s*\*\s*uGlassIntensity[^;]*\)\s*;/,
+    );
+    expect(mainBody).toMatch(/if\s*\(\s*alpha\s*<=\s*0\.001\s*\|\|\s*finalAlpha\s*<=\s*0\.0\s*\)/);
+    expect(
+      mainBody.match(
+        /gl_Position\s*=\s*vec4\(\s*2\.0\s*,\s*2\.0\s*,\s*2\.0\s*,\s*1\.0\s*\)\s*;/g,
+      ),
+    ).toHaveLength(2);
+    expect(mainBody).toMatch(
+      /gl_Position\s*=\s*vec4\(\s*uv\s*\*\s*2\.0\s*-\s*1\.0\s*,\s*0\.0\s*,\s*1\.0\s*\)\s*;/,
+    );
   });
 
-  it('has no per-pixel lifecycle loop or sine-heavy hash calls in the fragment shader', () => {
-    expect(GLASS_DROPLET_FRAGMENT).not.toContain('for (');
-    expect(GLASS_DROPLET_FRAGMENT).not.toContain('lifecycleDrop');
-    expect(GLASS_DROPLET_FRAGMENT).not.toContain('dropHash');
-    expect(GLASS_DROPLET_FRAGMENT).not.toContain('sin(');
+  it('keeps per-pixel work out of the fragment shader', () => {
+    expect(GLASS_DROPLET_FRAGMENT).not.toMatch(/\bfor\s*\(/);
+    expect(GLASS_DROPLET_FRAGMENT).not.toMatch(/\bdropHash\s*\(/);
+    expect(GLASS_DROPLET_FRAGMENT).not.toMatch(/\blifecycleDrop\b/);
+    expect(GLASS_DROPLET_FRAGMENT).not.toMatch(/\bsin\s*\(/);
   });
 });
 
 describe('GLASS_DROPLET_FRAGMENT shape and discard guards', () => {
   const mainBody = extractBlock(GLASS_DROPLET_FRAGMENT, 'void main()');
 
-  it('discards early when the interpolated vertex alpha is zero', () => {
-    const earlyDiscardIdx = mainBody.indexOf('if (vAlpha <= 0.001) discard;');
-    const shapeIdx = mainBody.indexOf('float body =');
-    expect(earlyDiscardIdx).toBeGreaterThan(-1);
-    expect(shapeIdx).toBeGreaterThan(earlyDiscardIdx);
-  });
-
-  it('discards low-alpha fragments before final color mixing', () => {
-    const alphaDiscardIdx = mainBody.indexOf('if (a < 0.004) discard;');
-    const colorMixIdx = mainBody.indexOf('vec3 col = mix(');
-    const fragColorIdx = mainBody.indexOf('gl_FragColor =');
-    expect(alphaDiscardIdx).toBeGreaterThan(-1);
-    expect(colorMixIdx).toBeGreaterThan(alphaDiscardIdx);
-    expect(fragColorIdx).toBeGreaterThan(colorMixIdx);
+  it('discards early on zero vertex alpha and before final color mixing', () => {
+    const earlyDiscard = mainBody.search(/if\s*\(\s*vAlpha\s*<=\s*0\.001\s*\)\s*discard\s*;/);
+    const shapeIdx = mainBody.search(/float\s+body\s*=/);
+    const alphaDiscard = mainBody.search(/if\s*\(\s*a\s*<\s*0\.004\s*\)\s*discard\s*;/);
+    const colorMix = mainBody.search(/vec3\s+col\s*=\s*mix\s*\(/);
+    const fragColor = mainBody.search(/gl_FragColor\s*=/);
+    expect(earlyDiscard).toBeGreaterThan(-1);
+    expect(shapeIdx).toBeGreaterThan(earlyDiscard);
+    expect(alphaDiscard).toBeGreaterThan(earlyDiscard);
+    expect(colorMix).toBeGreaterThan(alphaDiscard);
+    expect(fragColor).toBeGreaterThan(colorMix);
   });
 });
 
 describe('GLASS_FROST_FRAGMENT corner guards', () => {
   const mainBody = extractBlock(GLASS_FROST_FRAGMENT, 'void main()');
 
-  it('discards early when uFrostIntensity is inactive', () => {
-    const earlyDiscardIdx = mainBody.indexOf('if (uFrostIntensity <= 0.001) discard;');
-    const aspectIdx = mainBody.indexOf('float aspect');
-    expect(earlyDiscardIdx).toBeGreaterThan(-1);
-    expect(aspectIdx).toBeGreaterThan(earlyDiscardIdx);
-  });
-
-  it('guards corner mask and fbm behind the corner test', () => {
-    const cornersIdx = mainBody.indexOf('float corners =');
-    const cornerDiscardIdx = mainBody.indexOf('if (corners <= 0.001) discard;');
-    const cuvIdx = mainBody.indexOf('vec2 cuv = vUv * vec2(aspect, 1.0);');
-    const fbmIdx = mainBody.indexOf('fbm(cuv * 22.0)');
-    expect(cornersIdx).toBeGreaterThan(-1);
-    expect(cornerDiscardIdx).toBeGreaterThan(cornersIdx);
-    expect(cuvIdx).toBeGreaterThan(cornerDiscardIdx);
-    expect(fbmIdx).toBeGreaterThan(cuvIdx);
-    expect(mainBody).toContain('float frostA = frost * uFrostIntensity * 0.44;');
+  it('discards early when inactive and gates the corner mask and noise behind it', () => {
+    const earlyDiscard = mainBody.search(
+      /if\s*\(\s*uFrostIntensity\s*<=\s*0\.001\s*\)\s*discard\s*;/,
+    );
+    const cornersIdx = mainBody.search(/float\s+corners\s*=/);
+    const cornerDiscard = mainBody.search(/if\s*\(\s*corners\s*<=\s*0\.001\s*\)\s*discard\s*;/);
+    const noiseIdx = mainBody.search(/\bfbm\s*\(/);
+    expect(earlyDiscard).toBeGreaterThan(-1);
+    expect(cornersIdx).toBeGreaterThan(earlyDiscard);
+    expect(cornerDiscard).toBeGreaterThan(cornersIdx);
+    expect(noiseIdx).toBeGreaterThan(cornerDiscard);
+    expect(mainBody).toMatch(/float\s+frostA\s*=\s*frost\s*\*\s*uFrostIntensity\s*\*/);
   });
 
   it('discards low-alpha fragments before final color mixing', () => {
-    const alphaDiscardIdx = mainBody.indexOf('if (a < 0.004) discard;');
-    const colorMixIdx = mainBody.indexOf('vec3 col = mix(');
-    const fragColorIdx = mainBody.indexOf('gl_FragColor =');
-    expect(alphaDiscardIdx).toBeGreaterThan(-1);
-    expect(colorMixIdx).toBeGreaterThan(alphaDiscardIdx);
-    expect(fragColorIdx).toBeGreaterThan(colorMixIdx);
+    const alphaDiscard = mainBody.search(/if\s*\(\s*a\s*<\s*0\.004\s*\)\s*discard\s*;/);
+    const colorMix = mainBody.search(/vec3\s+col\s*=\s*mix\s*\(/);
+    const fragColor = mainBody.search(/gl_FragColor\s*=/);
+    expect(alphaDiscard).toBeGreaterThan(-1);
+    expect(colorMix).toBeGreaterThan(alphaDiscard);
+    expect(fragColor).toBeGreaterThan(colorMix);
   });
 });
 

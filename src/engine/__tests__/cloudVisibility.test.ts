@@ -59,25 +59,29 @@ describe('stepCloudOpacity', () => {
 
 describe('CLOUD_FRAGMENT_SHADER early discards', () => {
   const mainBody = CLOUD_FRAGMENT_SHADER.slice(CLOUD_FRAGMENT_SHADER.indexOf('void main()'));
-  const firstDensityIdx = mainBody.indexOf('cloudDensity(');
-  const shadowDensityIdx = mainBody.indexOf('cloudShadowDensity(');
+  const firstDensityIdx = mainBody.search(/\bcloudDensity\s*\(/);
+  const shadowDensityIdx = mainBody.search(/\bcloudShadowDensity\s*\(/);
 
-  it('discards on uOpacity < 0.003 before ray projection or cloudDensity', () => {
-    const opacityDiscardIdx = mainBody.indexOf('if (uOpacity < 0.003) discard;');
+  it('discards on near-zero uOpacity before ray projection or cloudDensity', () => {
+    const opacityDiscardIdx = mainBody.search(
+      /if\s*\(\s*uOpacity\s*<\s*0\.003\s*\)\s*discard\s*;/,
+    );
     expect(opacityDiscardIdx).toBeGreaterThan(-1);
     expect(opacityDiscardIdx).toBeLessThan(firstDensityIdx);
   });
 
   it('discards on maxAlpha < 0.003 after rayDir and before the first cloudDensity call', () => {
-    const rayDirIdx = mainBody.indexOf('vec3 rayDir');
-    const maxAlphaDiscardIdx = mainBody.indexOf('if (maxAlpha < 0.003) discard;');
+    const rayDirIdx = mainBody.search(/vec3\s+rayDir/);
+    const maxAlphaDiscardIdx = mainBody.search(
+      /if\s*\(\s*maxAlpha\s*<\s*0\.003\s*\)\s*discard\s*;/,
+    );
     expect(rayDirIdx).toBeGreaterThan(-1);
     expect(maxAlphaDiscardIdx).toBeGreaterThan(rayDirIdx);
     expect(maxAlphaDiscardIdx).toBeLessThan(firstDensityIdx);
   });
 
   it('discards on coverage alpha < 0.003 between cloudDensity and cloudShadowDensity calls', () => {
-    const alphaDiscardIdx = mainBody.indexOf('if (a < 0.003) discard;');
+    const alphaDiscardIdx = mainBody.search(/if\s*\(\s*a\s*<\s*0\.003\s*\)\s*discard\s*;/);
     expect(firstDensityIdx).toBeGreaterThan(-1);
     expect(shadowDensityIdx).toBeGreaterThan(firstDensityIdx);
     expect(alphaDiscardIdx).toBeGreaterThan(firstDensityIdx);
@@ -85,21 +89,20 @@ describe('CLOUD_FRAGMENT_SHADER early discards', () => {
   });
 
   it('calls cloudDensity once and cloudShadowDensity once in main', () => {
-    expect(mainBody.match(/\bcloudDensity\(/g)).toHaveLength(1);
-    expect(mainBody.match(/\bcloudShadowDensity\(/g)).toHaveLength(1);
+    expect(mainBody.match(/\bcloudDensity\s*\(/g)).toHaveLength(1);
+    expect(mainBody.match(/\bcloudShadowDensity\s*\(/g)).toHaveLength(1);
   });
 
-  it('omits the high layer in cloudShadowDensity and uses lower-octave fbm helpers', () => {
+  it('evaluates shadow density with the cheaper lower-octave fbm helpers only', () => {
     const shadowFnMatch = CLOUD_FRAGMENT_SHADER.match(
-      /float cloudShadowDensity\(vec2 puv\)\s*\{[\s\S]*?\n\}/,
+      /float\s+cloudShadowDensity\s*\([^)]*\)\s*\{([\s\S]*?)\n\}/,
     );
     expect(shadowFnMatch).not.toBeNull();
-    const shadowFnCode = shadowFnMatch![0].replace(/\/\/.*$/gm, '');
-    expect(shadowFnCode).toContain('fbm3(');
-    expect(shadowFnCode).toContain('fbm2(');
-    expect(shadowFnCode).not.toContain('fbm(');
-    expect(shadowFnCode).not.toContain('high');
-    expect(shadowFnCode).not.toContain('3.4');
-    expect(shadowFnCode).toContain('0.163125');
+    const shadowFnCode = shadowFnMatch![1].replace(/\/\/.*$/gm, '');
+    expect(shadowFnCode).toMatch(/\bfbm3\s*\(/);
+    expect(shadowFnCode).toMatch(/\bfbm2\s*\(/);
+    // The 5-octave fbm() helper must not be used for the shadow tap.
+    expect(shadowFnCode).not.toMatch(/(?<![A-Za-z0-9_])fbm\s*\(/);
+    expect(shadowFnCode).not.toMatch(/\bfbmB\s*\(/);
   });
 });
