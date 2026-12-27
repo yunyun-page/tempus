@@ -1,8 +1,10 @@
+import { getLocalStorage } from './storage';
+
 export const STORAGE_MOTION_KEY = 'tempus_motion_v1';
 
 export type MotionMode = 'auto' | 'reduced' | 'full';
 
-export function getInitialMotionMode(storage: Pick<Storage, 'getItem'> | null = getSafeLocalStorage()): MotionMode {
+export function getInitialMotionMode(storage: Pick<Storage, 'getItem'> | null = getLocalStorage()): MotionMode {
   try {
     const saved = storage?.getItem(STORAGE_MOTION_KEY);
     if (saved === 'auto' || saved === 'reduced' || saved === 'full') return saved;
@@ -45,12 +47,4 @@ export function subscribeMediaQuery(
     };
   }
   return () => {};
-}
-
-function getSafeLocalStorage(): Pick<Storage, 'getItem'> | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
-  } catch {
-    return null;
-  }
 }

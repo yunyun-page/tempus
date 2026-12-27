@@ -51,6 +51,7 @@ import { createIdleAutoHide } from './utils/idleAutoHide';
 import { startVisibilityPoller } from './utils/visibilityPoller';
 import { createQualityMonitor, pickInitialQualityTier } from './utils/qualityTier';
 import { parseUrlState, replaceUrlState } from './utils/urlState';
+import { getLocalStorage, readStorage, writeStorage } from './utils/storage';
 
 const STORAGE_LANG_KEY = 'tempus_lang_v1';
 const STORAGE_AUTOHIDE_KEY = 'tempus_autohide_v1';
@@ -82,30 +83,18 @@ function computeNowcast(weather: WeatherSnapshot | null, nowMs: number): PrecipN
 }
 
 function getInitialLowLightMode(): LowLightMode {
-  try {
-    const saved = localStorage.getItem(STORAGE_LOW_LIGHT_KEY);
-    if (saved === 'auto' || saved === 'on' || saved === 'off') return saved;
-  } catch {
-    // Ignore storage errors
-  }
+  const saved = readStorage(getLocalStorage(), STORAGE_LOW_LIGHT_KEY);
+  if (saved === 'auto' || saved === 'on' || saved === 'off') return saved;
   return 'auto';
 }
 
 function getInitialAutoHideEnabled(): boolean {
-  try {
-    return localStorage.getItem(STORAGE_AUTOHIDE_KEY) !== 'false';
-  } catch {
-    return true;
-  }
+  return readStorage(getLocalStorage(), STORAGE_AUTOHIDE_KEY) !== 'false';
 }
 
 function getInitialLang(): Lang {
-  try {
-    const saved = localStorage.getItem(STORAGE_LANG_KEY);
-    if (saved === 'ko' || saved === 'en') return saved;
-  } catch {
-    // Ignore storage errors
-  }
+  const saved = readStorage(getLocalStorage(), STORAGE_LANG_KEY);
+  if (saved === 'ko' || saved === 'en') return saved;
   return (navigator.language || '').toLowerCase().startsWith('ko') ? 'ko' : 'en';
 }
 
@@ -372,7 +361,7 @@ function bootstrap(): void {
             onClose: () => {
               markHudDirty();
               scheduler?.setPaused(false);
-              scheduleIdle();
+              idleAutoHide.schedule();
             },
           });
           return globeModal;
@@ -401,6 +390,10 @@ function bootstrap(): void {
               if (!effectiveReducedMotion) {
                 canvasEngine.triggerLightning();
               }
+            },
+            onOpenChange: (open) => {
+              if (open) idleAutoHide.clear();
+              else idleAutoHide.schedule();
             },
           });
           testPanel = panel;
@@ -501,11 +494,7 @@ function bootstrap(): void {
   const setLang = (next: Lang) => {
     if (state.lang === next) return;
     state.lang = next;
-    try {
-      localStorage.setItem(STORAGE_LANG_KEY, next);
-    } catch {
-      // Ignore storage errors
-    }
+    writeStorage(getLocalStorage(), STORAGE_LANG_KEY, next);
     replaceUrlState({ lang: next });
     applyChromeLabels(state.lang);
     globeModal?.update(state.lang, state.location.id);
@@ -541,7 +530,7 @@ function bootstrap(): void {
   };
   syncChromeInert();
 
-  const panelIsOpen = () => !testPanelEl.classList.contains('hidden');
+  const panelIsOpen = () => testPanel?.openState ?? false;
 
   const focusInChrome = () => isChromeFocusTarget(document.activeElement);
 
@@ -573,14 +562,6 @@ function bootstrap(): void {
     },
     onBadgeChange: setAutoHideBadge,
   });
-
-  const clearIdleTimers = () => {
-    idleAutoHide.clear();
-  };
-
-  const scheduleIdle = () => {
-    idleAutoHide.schedule();
-  };
 
   const isOverChromeTarget = (e?: Event): boolean => {
     const t = e?.target as HTMLElement | null | undefined;
@@ -637,7 +618,7 @@ function bootstrap(): void {
     document.body.dataset.manualHidden = String(next);
     zenToggleBtn?.setAttribute('aria-pressed', String(next));
     if (zenToggleBtn) zenToggleBtn.dataset.active = String(next);
-    clearIdleTimers();
+    idleAutoHide.clear();
     if (next) {
       idleAutoHide.resetIdleHidden();
       testPanel?.toggle(false);
@@ -659,7 +640,7 @@ function bootstrap(): void {
       if (options?.restoreFocus && zenToggleBtn) {
         zenToggleBtn.focus({ preventScroll: true });
       }
-      scheduleIdle();
+      idleAutoHide.schedule();
     }
   };
 
@@ -721,17 +702,13 @@ function bootstrap(): void {
   };
   const onAutoHideToggle = () => {
     autoHideEnabled = !autoHideEnabled;
-    try {
-      localStorage.setItem(STORAGE_AUTOHIDE_KEY, String(autoHideEnabled));
-    } catch {
-      // Ignore storage errors; the in-memory state still applies.
-    }
+    writeStorage(getLocalStorage(), STORAGE_AUTOHIDE_KEY, String(autoHideEnabled));
     applyAutoHideState();
     if (!autoHideEnabled) {
-      clearIdleTimers();
+      idleAutoHide.clear();
       idleAutoHide.resetIdleHidden();
     } else {
-      scheduleIdle();
+      idleAutoHide.schedule();
     }
   };
   autohideToggleBtn?.addEventListener('click', onAutoHideToggle);
@@ -762,11 +739,7 @@ function bootstrap(): void {
   };
   const onLowLightToggle = () => {
     lowLightMode = lowLightMode === 'auto' ? 'on' : lowLightMode === 'on' ? 'off' : 'auto';
-    try {
-      localStorage.setItem(STORAGE_LOW_LIGHT_KEY, lowLightMode);
-    } catch {
-      // Ignore storage errors; the in-memory state still applies.
-    }
+    writeStorage(getLocalStorage(), STORAGE_LOW_LIGHT_KEY, lowLightMode);
     applyLowLight();
   };
   lowlightToggleBtn?.addEventListener('click', onLowLightToggle);
@@ -807,11 +780,7 @@ function bootstrap(): void {
   };
   const onMotionToggle = () => {
     motionMode = cycleMotionMode(motionMode);
-    try {
-      localStorage.setItem(STORAGE_MOTION_KEY, motionMode);
-    } catch {
-      // Ignore storage errors; the in-memory state still applies.
-    }
+    writeStorage(getLocalStorage(), STORAGE_MOTION_KEY, motionMode);
     applyMotionMode();
   };
   motionToggleBtn?.addEventListener('click', onMotionToggle);
@@ -879,31 +848,18 @@ function bootstrap(): void {
 
   const onFocusOut = (e: FocusEvent) => {
     if (isChromeFocusTarget(e.relatedTarget)) {
-      clearIdleTimers();
+      idleAutoHide.clear();
       setAutoHideBadge(IDLE_HIDE_SECONDS);
       return;
     }
     queueMicrotask(() => {
-      scheduleIdle();
+      idleAutoHide.schedule();
     });
   };
   window.addEventListener('focusout', onFocusOut);
   chromeCleanups.push(() => window.removeEventListener('focusout', onFocusOut));
 
-  // Opening the weather panel suspends idle hiding; closing resumes it.
-  const panelObserver = new MutationObserver(() => {
-    if (panelIsOpen()) {
-      clearIdleTimers();
-    } else {
-      scheduleIdle();
-    }
-  });
-  if (testPanelEl) {
-    panelObserver.observe(testPanelEl, { attributes: true, attributeFilter: ['class'] });
-  }
-  chromeCleanups.push(() => panelObserver.disconnect());
-
-  scheduleIdle();
+  idleAutoHide.schedule();
 
   if (consumeJustUpdatedFlag() && updateToastEl) {
     updateToastEl.classList.add('update-toast-visible');
@@ -1192,7 +1148,7 @@ function bootstrap(): void {
     () => {
       scheduler?.dispose();
       cancelPendingGraceTimer();
-      clearIdleTimers();
+      idleAutoHide.clear();
       window.clearTimeout(manualHintTimer);
       for (const cleanup of chromeCleanups) cleanup();
       canvasEngine.dispose();

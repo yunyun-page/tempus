@@ -1,3 +1,4 @@
+import { getLocalStorage, readStorage, removeStorage, writeStorage, type StorageLike } from '../utils/storage';
 import { WORLD_CITIES, type CityPreset } from './cities';
 import type { WeatherSnapshot } from './weatherService';
 
@@ -7,15 +8,7 @@ export const STORAGE_WEATHER_SNAPSHOT_KEY = 'tempus_weather_snapshot_v1';
 /** Cached weather older than this is ignored on boot. */
 export const PERSISTED_WEATHER_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-export type PersistStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-
-function defaultStorage(): PersistStorage | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage : null;
-  } catch {
-    return null;
-  }
-}
+export type PersistStorage = StorageLike;
 
 export function findCityById(id: string): CityPreset | null {
   return WORLD_CITIES.find((c) => c.id === id) ?? null;
@@ -24,28 +17,18 @@ export function findCityById(id: string): CityPreset | null {
 /** Persist the user's selected preset city id (null = "my location"). */
 export function savePersistedCityId(
   cityId: string | null,
-  storage: PersistStorage | null = defaultStorage(),
+  storage: PersistStorage | null = getLocalStorage(),
 ): void {
-  if (!storage) return;
-  try {
-    if (cityId) storage.setItem(STORAGE_CITY_KEY, cityId);
-    else storage.removeItem(STORAGE_CITY_KEY);
-  } catch {
-    // Ignore storage errors; in-memory state still applies.
-  }
+  if (cityId) writeStorage(storage, STORAGE_CITY_KEY, cityId);
+  else removeStorage(storage, STORAGE_CITY_KEY);
 }
 
 export function loadPersistedCityId(
-  storage: PersistStorage | null = defaultStorage(),
+  storage: PersistStorage | null = getLocalStorage(),
 ): string | null {
-  if (!storage) return null;
-  try {
-    const raw = storage.getItem(STORAGE_CITY_KEY);
-    if (!raw) return null;
-    return findCityById(raw) ? raw : null;
-  } catch {
-    return null;
-  }
+  const raw = readStorage(storage, STORAGE_CITY_KEY);
+  if (!raw) return null;
+  return findCityById(raw) ? raw : null;
 }
 
 interface PersistedWeatherPayload {
@@ -61,7 +44,7 @@ export function savePersistedWeather(
   lat: number,
   lon: number,
   snapshot: WeatherSnapshot,
-  storage: PersistStorage | null = defaultStorage(),
+  storage: PersistStorage | null = getLocalStorage(),
   nowMs: number = Date.now(),
 ): void {
   if (!storage) return;
@@ -78,7 +61,7 @@ export function savePersistedWeather(
         fetchedAt: fetchedAt instanceof Date ? fetchedAt.toISOString() : String(fetchedAt ?? ''),
       },
     };
-    storage.setItem(STORAGE_WEATHER_SNAPSHOT_KEY, JSON.stringify(payload));
+    writeStorage(storage, STORAGE_WEATHER_SNAPSHOT_KEY, JSON.stringify(payload));
   } catch {
     // Quota or serialization errors are non-fatal.
   }
@@ -97,14 +80,14 @@ export interface PersistedWeatherResult {
 export function loadPersistedWeather(
   lat: number,
   lon: number,
-  storage: PersistStorage | null = defaultStorage(),
+  storage: PersistStorage | null = getLocalStorage(),
   nowMs: number = Date.now(),
 ): PersistedWeatherResult | null {
   if (!storage) return null;
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const raw = readStorage(storage, STORAGE_WEATHER_SNAPSHOT_KEY);
+  if (!raw) return null;
   try {
-    const raw = storage.getItem(STORAGE_WEATHER_SNAPSHOT_KEY);
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PersistedWeatherPayload> | null;
     if (!parsed || parsed.version !== 1 || !parsed.snapshot) return null;
     if (typeof parsed.lat !== 'number' || typeof parsed.lon !== 'number') return null;
@@ -129,12 +112,7 @@ export function loadPersistedWeather(
 }
 
 export function clearPersistedWeather(
-  storage: PersistStorage | null = defaultStorage(),
+  storage: PersistStorage | null = getLocalStorage(),
 ): void {
-  if (!storage) return;
-  try {
-    storage.removeItem(STORAGE_WEATHER_SNAPSHOT_KEY);
-  } catch {
-    // ignore
-  }
+  removeStorage(storage, STORAGE_WEATHER_SNAPSHOT_KEY);
 }

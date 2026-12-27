@@ -1,3 +1,4 @@
+import { getSessionStorage, readStorage, removeStorage, writeStorage, type StorageLike } from './storage';
 import { startVisibilityPoller } from './visibilityPoller';
 
 const STORAGE_RELOADED_BUILD_KEY = 'tempus_reloaded_build_v1';
@@ -6,7 +7,7 @@ const DEFAULT_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 const VISIBILITY_THROTTLE_MS = 10 * 60 * 1000;
 const DEFAULT_FETCH_TIMEOUT_MS = 8_000;
 
-export type UpdateStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+export type UpdateStorage = StorageLike;
 
 export interface AutoUpdateOptions {
   currentBuildId: string;
@@ -18,14 +19,10 @@ export interface AutoUpdateOptions {
   storage?: UpdateStorage | null;
 }
 
-export function consumeJustUpdatedFlag(storage: UpdateStorage | null = safeSessionStorage()): boolean {
-  try {
-    if (storage?.getItem(STORAGE_JUST_UPDATED_KEY) !== 'true') return false;
-    storage.removeItem(STORAGE_JUST_UPDATED_KEY);
-    return true;
-  } catch {
-    return false;
-  }
+export function consumeJustUpdatedFlag(storage: UpdateStorage | null = getSessionStorage()): boolean {
+  if (readStorage(storage, STORAGE_JUST_UPDATED_KEY) !== 'true') return false;
+  removeStorage(storage, STORAGE_JUST_UPDATED_KEY);
+  return true;
 }
 
 export async function checkForAppUpdate(options: AutoUpdateOptions): Promise<boolean> {
@@ -35,7 +32,7 @@ export async function checkForAppUpdate(options: AutoUpdateOptions): Promise<boo
     versionUrl = '/version.json',
     fetchImpl = window.fetch.bind(window),
     reloadImpl = () => window.location.reload(),
-    storage = safeSessionStorage(),
+    storage = getSessionStorage(),
   } = options;
 
   if (!currentBuildId) return false;
@@ -66,15 +63,11 @@ export async function checkForAppUpdate(options: AutoUpdateOptions): Promise<boo
     const latestBuildId = typeof data?.buildId === 'string' ? data.buildId.trim() : '';
     if (!latestBuildId || latestBuildId === currentBuildId) return false;
 
-    try {
-      if (storage?.getItem(STORAGE_RELOADED_BUILD_KEY) === latestBuildId) {
-        return false;
-      }
-      storage?.setItem(STORAGE_RELOADED_BUILD_KEY, latestBuildId);
-      storage?.setItem(STORAGE_JUST_UPDATED_KEY, 'true');
-    } catch {
-      // Proceed with reload even if storage is unavailable.
+    if (readStorage(storage, STORAGE_RELOADED_BUILD_KEY) === latestBuildId) {
+      return false;
     }
+    writeStorage(storage, STORAGE_RELOADED_BUILD_KEY, latestBuildId);
+    writeStorage(storage, STORAGE_JUST_UPDATED_KEY, 'true');
 
     reloadImpl();
     return true;
@@ -90,7 +83,7 @@ export async function checkForAppUpdate(options: AutoUpdateOptions): Promise<boo
 export function startAutoUpdate(options: AutoUpdateOptions): () => void {
   const intervalMs = options.intervalMs ?? DEFAULT_CHECK_INTERVAL_MS;
   const reloadImpl = options.reloadImpl ?? (() => window.location.reload());
-  const storage = options.storage ?? safeSessionStorage();
+  const storage = options.storage ?? getSessionStorage();
   let inFlight = false;
 
   const runCheck = () => {
@@ -109,13 +102,9 @@ export function startAutoUpdate(options: AutoUpdateOptions): () => void {
 
   const onPreloadError = () => {
     const marker = `preload:${options.currentBuildId}`;
-    try {
-      if (storage?.getItem(STORAGE_RELOADED_BUILD_KEY) === marker) return;
-      storage?.setItem(STORAGE_RELOADED_BUILD_KEY, marker);
-      storage?.setItem(STORAGE_JUST_UPDATED_KEY, 'true');
-    } catch {
-      // Ignore storage errors
-    }
+    if (readStorage(storage, STORAGE_RELOADED_BUILD_KEY) === marker) return;
+    writeStorage(storage, STORAGE_RELOADED_BUILD_KEY, marker);
+    writeStorage(storage, STORAGE_JUST_UPDATED_KEY, 'true');
     reloadImpl();
   };
   window.addEventListener('vite:preloadError', onPreloadError);
@@ -124,12 +113,4 @@ export function startAutoUpdate(options: AutoUpdateOptions): () => void {
     stopPolling();
     window.removeEventListener('vite:preloadError', onPreloadError);
   };
-}
-
-function safeSessionStorage(): UpdateStorage | null {
-  try {
-    return window.sessionStorage;
-  } catch {
-    return null;
-  }
 }
