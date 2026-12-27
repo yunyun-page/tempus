@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, type Plugin } from 'vitest/config';
 import tailwindcss from '@tailwindcss/vite';
 
 function createBuildId(): string {
@@ -23,13 +23,18 @@ export default defineConfig(() => {
   const buildId = createBuildId();
 
   return {
-    plugins: [tailwindcss(), emitVersionJson(buildId)],
+    // Unit tests never process CSS, so skip the Tailwind plugin under Vitest.
+    plugins: [process.env.VITEST ? null : tailwindcss(), emitVersionJson(buildId)],
     define: {
       __APP_BUILD_ID__: JSON.stringify(buildId),
     },
     build: {
       // Never ship source maps (or source-level disclosures) to production.
       sourcemap: false,
+    },
+    test: {
+      // Test files clean up global stubs in afterEach, so workers can be reused.
+      isolate: false,
     },
   };
 });
