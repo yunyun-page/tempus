@@ -111,9 +111,9 @@ describe('checkForAppUpdate', () => {
     expect(reloaded).toBe(false);
     expect(reloadImpl).not.toHaveBeenCalled();
     expect(fetchImpl).toHaveBeenCalledWith(
-      expect.stringContaining('/version.json?t='),
+      '/version.json',
       expect.objectContaining({
-        cache: 'no-store',
+        cache: 'no-cache',
         signal: expect.any(AbortSignal),
       }),
     );
@@ -228,7 +228,7 @@ describe('startAutoUpdate', () => {
     stop();
   });
 
-  it('checks once on return to visible after > 30s and skips duplicate check within 30s', async () => {
+  it('checks once on return to visible after > 10 min and skips duplicate check within 10 min', async () => {
     const env = makeFakeBrowserEnv('visible');
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,
@@ -242,16 +242,16 @@ describe('startAutoUpdate', () => {
       storage: makeMemoryStorage(),
     });
 
-    // Return within 30s throttle window: restarts interval without immediate fetch.
+    // Return within 10 min throttle window: restarts interval without immediate fetch.
     env.setVisibility('hidden');
-    await vi.advanceTimersByTimeAsync(20 * 1000);
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
     env.setVisibility('visible');
     expect(env.activeIntervals).toBe(1);
     expect(fetchImpl).not.toHaveBeenCalled();
 
-    // Return after > 30s since last check: triggers one immediate fetch.
+    // Return after > 10 min since last check: triggers one immediate fetch.
     env.setVisibility('hidden');
-    await vi.advanceTimersByTimeAsync(45 * 1000);
+    await vi.advanceTimersByTimeAsync(11 * 60 * 1000);
     env.setVisibility('visible');
     expect(env.activeIntervals).toBe(1);
     expect(fetchImpl).toHaveBeenCalledTimes(1);

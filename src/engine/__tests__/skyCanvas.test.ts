@@ -72,7 +72,9 @@ function stubBrowser(options: { webgl?: boolean; reducedMotion?: boolean } = {})
   vi.stubGlobal('document', {
     visibilityState: 'visible',
     createElement: vi.fn(() => ({
-      getContext: vi.fn(() => (webgl ? {} : null)),
+      getContext: vi.fn(() =>
+        webgl ? { getExtension: vi.fn(() => ({ loseContext: vi.fn() })) } : null,
+      ),
     })),
   });
 }
@@ -167,6 +169,26 @@ describe('SkyCanvasEngine reduced-motion transitions', () => {
     await flushAsync();
     expect(rendererInstances).toHaveLength(0);
     expect(engine.ready).toBe(false);
+  });
+
+  it('releases the probe WebGL context after feature detection', () => {
+    const loseContext = vi.fn();
+    const getExtension = vi.fn(() => ({ loseContext }));
+    const probe = { getContext: vi.fn(() => ({ getExtension })) };
+    vi.stubGlobal('window', {
+      WebGLRenderingContext: function WebGLRenderingContext() {},
+      matchMedia: vi.fn(() => ({ matches: true })),
+    });
+    vi.stubGlobal('document', {
+      visibilityState: 'visible',
+      createElement: vi.fn(() => probe),
+    });
+    const canvas = makeFakeCanvas();
+    const engine = new SkyCanvasEngine(canvas as unknown as HTMLCanvasElement);
+
+    expect(engine.failed).toBe(false);
+    expect(getExtension).toHaveBeenCalledWith('WEBGL_lose_context');
+    expect(loseContext).toHaveBeenCalledTimes(1);
   });
 
   it('does not initialize or resume after dispose()', async () => {

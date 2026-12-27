@@ -69,6 +69,31 @@ describe('index.html jsDelivr stylesheet integrity', () => {
   });
 });
 
+describe('index.html API preconnect hints', () => {
+  it('preconnects to the weather, geocoding, and IP location API origins', () => {
+    const preconnectHosts = parseLinkTags(indexHtml)
+      .filter(({ attributes }) => {
+        const rel = (attributes.get('rel') ?? '').toLowerCase().split(/\s+/);
+        return rel.includes('preconnect');
+      })
+      .map(({ attributes }) => attributes.get('href') ?? '');
+
+    expect(preconnectHosts).toContain('https://api.open-meteo.com');
+    expect(preconnectHosts).toContain('https://api.bigdatacloud.net');
+    expect(preconnectHosts).toContain('https://get.geojs.io');
+  });
+
+  it('inlines the brand logo ring instead of loading logo-ring.svg', () => {
+    expect(indexHtml).not.toContain('src="/logo-ring.svg"');
+    const brandLogoMatch = indexHtml.match(
+      /<span\b[^>]*\bid="tempus-brand-logo"[^>]*>([\s\S]*?)<\/span>/,
+    );
+    expect(brandLogoMatch).not.toBeNull();
+    expect(brandLogoMatch![1]).toContain('<svg');
+    expect(brandLogoMatch![1]).toContain('tempus-ring-gradient');
+  });
+});
+
 describe('index.html async font stylesheet configuration', () => {
   const headMatch = indexHtml.match(/<head>([\s\S]*?)<\/head>/i);
   const headHtml = headMatch?.[1] ?? '';

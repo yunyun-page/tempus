@@ -342,9 +342,11 @@ describe('Globe modal background frame pausing', () => {
     expect(hudUpdateSpy).toHaveBeenCalledTimes(1);
     expect(logoUpdateSpy).toHaveBeenCalledTimes(1);
 
-    // Open Globe modal
+    // Open Globe modal (lazily imported on first open)
     elements['globe-trigger-btn'].dispatch('click');
-    expect(elements['globe-modal'].classList.contains('hidden')).toBe(false);
+    await vi.waitFor(() => {
+      expect(elements['globe-modal'].classList.contains('hidden')).toBe(false);
+    });
 
     // Advance wall clock by 2 seconds while modal is open and tick multiple RAF frames
     vi.setSystemTime(new Date('2026-06-15T12:00:02.000Z'));

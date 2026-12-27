@@ -2,8 +2,8 @@ import { startVisibilityPoller } from './visibilityPoller';
 
 const STORAGE_RELOADED_BUILD_KEY = 'tempus_reloaded_build_v1';
 const STORAGE_JUST_UPDATED_KEY = 'tempus_just_updated_v1';
-const DEFAULT_CHECK_INTERVAL_MS = 5 * 60 * 1000;
-const VISIBILITY_THROTTLE_MS = 30 * 1000;
+const DEFAULT_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+const VISIBILITY_THROTTLE_MS = 10 * 60 * 1000;
 const DEFAULT_FETCH_TIMEOUT_MS = 8_000;
 
 export type UpdateStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -50,10 +50,9 @@ export async function checkForAppUpdate(options: AutoUpdateOptions): Promise<boo
   });
 
   try {
-    const sep = versionUrl.includes('?') ? '&' : '?';
     const fetchPromise = Promise.resolve(
-      fetchImpl(`${versionUrl}${sep}t=${Date.now()}`, {
-        cache: 'no-store',
+      fetchImpl(versionUrl, {
+        cache: 'no-cache',
         signal: controller.signal,
       }),
     );
