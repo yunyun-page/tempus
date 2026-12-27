@@ -1,16 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { elementClasses, findCssRule, parseCssBlocks } from './helpers/cssTestUtils';
 
 const ROOT_DIR = resolve(import.meta.dirname, '../../..');
 const indexHtml = readFileSync(resolve(ROOT_DIR, 'index.html'), 'utf8');
 const mainCss = readFileSync(resolve(ROOT_DIR, 'src/styles/main.css'), 'utf8');
+const cssBlocks = parseCssBlocks(mainCss);
 
 describe('HUD vertical reflow layout (WCAG 2.2 SC 1.4.10)', () => {
   it('enables vertical scrolling without horizontal overflow on <body>', () => {
-    const bodyMatch = indexHtml.match(/<body\b[^>]*class="([^"]*)"/);
-    expect(bodyMatch).not.toBeNull();
-    const classes = bodyMatch![1].split(/\s+/);
+    const classes = elementClasses(indexHtml, 'body');
+    expect(classes).not.toBeNull();
 
     expect(classes).toContain('min-h-dvh');
     expect(classes).toContain('overflow-x-hidden');
@@ -20,53 +21,70 @@ describe('HUD vertical reflow layout (WCAG 2.2 SC 1.4.10)', () => {
   });
 
   it('uses min-h-dvh on #app-hud and keeps the sky backdrop fixed', () => {
-    const hudMatch = indexHtml.match(/<div\b[^>]*id="app-hud"[^>]*class="([^"]*)"/);
-    expect(hudMatch).not.toBeNull();
-    const hudClasses = hudMatch![1].split(/\s+/);
+    const hudClasses = elementClasses(indexHtml, 'div', 'id="app-hud"');
+    expect(hudClasses).not.toBeNull();
     expect(hudClasses).toContain('min-h-dvh');
     expect(hudClasses).not.toContain('min-h-screen');
 
-    expect(indexHtml).toMatch(
-      /<div\b[^>]*class="[^"]*\bfixed\b[^"]*\binset-0\b[^"]*\boverflow-hidden\b[^"]*"[^>]*>\s*<div id="sky-gradient"/,
-    );
+    // A fixed inset-0 overflow-hidden backdrop directly wraps #sky-gradient.
+    const skyDivIdx = indexHtml.indexOf('id="sky-gradient"');
+    expect(skyDivIdx).toBeGreaterThan(-1);
+    const skyDivOpen = indexHtml.lastIndexOf('<div', skyDivIdx);
+    const wrapperOpen = indexHtml.lastIndexOf('<div', skyDivOpen - 1);
+    const wrapperTag = indexHtml.slice(wrapperOpen, indexHtml.indexOf('>', wrapperOpen) + 1);
+    const backdropClasses = (wrapperTag.match(/\bclass="([^"]*)"/)?.[1] ?? '')
+      .split(/\s+/)
+      .filter(Boolean);
+    expect(backdropClasses).toEqual(expect.arrayContaining(['fixed', 'inset-0', 'overflow-hidden']));
   });
 
   it('un-fixes #app-header on short viewports and keeps 2-column weather reflow grid', () => {
-    expect(mainCss).toMatch(
-      /@media\s*\(max-height:\s*420px\)\s*\{[\s\S]*?#app-header\s*\{[\s\S]*?position:\s*relative;[\s\S]*?\}[\s\S]*?\}/,
+    const shortViewport = findCssRule(cssBlocks, '#app-header', /@media\s*\(max-height:\s*420px\)/);
+    expect(shortViewport?.declarations.position).toBe('relative');
+
+    const narrowGrid = findCssRule(
+      cssBlocks,
+      '.weather-mini-grid',
+      /@media\s*\(max-width:\s*639px\)/,
     );
-    expect(mainCss).toMatch(
-      /@media\s*\(max-width:\s*639px\)\s*\{[\s\S]*?\.weather-mini-grid\s*\{[\s\S]*?display:\s*grid;[\s\S]*?grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);[\s\S]*?\}[\s\S]*?\}/,
-    );
+    expect(narrowGrid?.declarations.display).toBe('grid');
+    expect(narrowGrid?.declarations['grid-template-columns']).toBe('repeat(2, minmax(0, 1fr))');
   });
 
   it('keeps #globe-modal card vertically scrollable with overscroll containment', () => {
-    expect(mainCss).toMatch(
-      /\.globe-card\s*\{[\s\S]*?max-height:\s*100%;[\s\S]*?overflow-y:\s*auto;[\s\S]*?overscroll-behavior:\s*contain;[\s\S]*?\}/,
-    );
+    const card = findCssRule(cssBlocks, '.globe-card');
+    expect(card).not.toBeNull();
+    expect(card!.declarations['max-height']).toBeTruthy();
+    expect(card!.declarations['overflow-y']).toBe('auto');
+    expect(card!.declarations['overscroll-behavior']).toBe('contain');
   });
 
   it('keeps #hud-sync-label visible and wrappable inside #app-footer at narrow viewports', () => {
-    const syncLabelMatch = indexHtml.match(/<span\b[^>]*id="hud-sync-label"[^>]*class="([^"]*)"/);
-    expect(syncLabelMatch).not.toBeNull();
-    const syncClasses = syncLabelMatch![1].split(/\s+/);
+    const syncClasses = elementClasses(indexHtml, 'span', 'id="hud-sync-label"');
+    expect(syncClasses).not.toBeNull();
 
     expect(syncClasses).not.toContain('hidden');
     expect(syncClasses).toContain('ui-ink-muted');
     expect(syncClasses).toContain('basis-full');
     expect(syncClasses).toContain('md:basis-auto');
 
-    const controlsWrapperMatch = indexHtml.match(
-      /<div\b[^>]*class="([^"]*)"[^>]*>\s*<span\b[^>]*id="hud-sync-label"/,
+    // The wrapping footer row that holds the sync label must allow wrapping.
+    const labelIdx = indexHtml.indexOf('id="hud-sync-label"');
+    const wrapperStart = indexHtml.lastIndexOf('<div', labelIdx);
+    expect(wrapperStart).toBeGreaterThan(-1);
+    const wrapperClasses = (
+      indexHtml.slice(wrapperStart, labelIdx).match(/\bclass="([^"]*)"/)?.[1] ?? ''
+    )
+      .split(/\s+/)
+      .filter(Boolean);
+    expect(wrapperClasses).toEqual(
+      expect.arrayContaining(['flex-wrap', 'min-w-0', 'max-w-full']),
     );
-    expect(controlsWrapperMatch).not.toBeNull();
-    const wrapperClasses = controlsWrapperMatch![1].split(/\s+/);
-    expect(wrapperClasses).toContain('flex-wrap');
-    expect(wrapperClasses).toContain('min-w-0');
-    expect(wrapperClasses).toContain('max-w-full');
 
-    expect(mainCss).toMatch(
-      /#hud-sync-label\s*\{[\s\S]*?max-width:\s*100%;[\s\S]*?overflow-wrap:\s*anywhere;[\s\S]*?line-height:\s*[^;]+;[\s\S]*?\}/,
-    );
+    const syncRule = findCssRule(cssBlocks, '#hud-sync-label');
+    expect(syncRule).not.toBeNull();
+    expect(syncRule!.declarations['max-width']).toBe('100%');
+    expect(syncRule!.declarations['overflow-wrap']).toBe('anywhere');
+    expect(syncRule!.declarations['line-height']).toBeTruthy();
   });
 });

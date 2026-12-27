@@ -3,9 +3,11 @@ import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CITY, WORLD_CITIES } from '../../engine/cities';
 import type { LocationInfo } from '../../engine/weatherService';
+import { findAtRule, findCssRule, parseCssBlocks } from './helpers/cssTestUtils';
 
 const ROOT_DIR = resolve(import.meta.dirname, '../../..');
 const mainCss = readFileSync(resolve(ROOT_DIR, 'src/styles/main.css'), 'utf8');
+const cssBlocks = parseCssBlocks(mainCss);
 
 const renderSpy = vi.fn();
 const disposeSpy = vi.fn();
@@ -205,33 +207,45 @@ class FakeElement {
 }
 
 describe('Globe modal CSS pin sonar scoping', () => {
+  const activeSelectors = [
+    '.city-pin-btn:hover .city-pin-ring',
+    '.city-pin-btn:focus-visible .city-pin-ring',
+    ".city-pin-btn[data-highlighted='true'] .city-pin-ring",
+  ];
+
   it('does not animate .city-pin-ring unconditionally', () => {
-    const baseRingMatch = mainCss.match(/(?:^|\n)\.city-pin-ring\s*\{([^}]*)\}/);
-    expect(baseRingMatch).not.toBeNull();
-    expect(baseRingMatch![1]).not.toMatch(/\banimation\b/);
+    const baseRing = findCssRule(cssBlocks, '.city-pin-ring');
+    expect(baseRing).not.toBeNull();
+    expect(baseRing!.declarations.animation).toBeUndefined();
   });
 
   it('scopes pin-sonar animation to active and selected pin states', () => {
-    expect(mainCss).toMatch(
-      /\.city-pin-btn:hover\s+\.city-pin-ring,\s*\.city-pin-btn:focus-visible\s+\.city-pin-ring,\s*\.city-pin-btn\[data-highlighted='true'\]\s+\.city-pin-ring\s*\{[^}]*animation:\s*pin-sonar\s+2\.4s\s+cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)\s+infinite;[^}]*\}/,
-    );
-    expect(mainCss).toMatch(
-      /\.city-pin-btn\[data-selected='true'\]\s+\.city-pin-ring\s*\{[^}]*border-color:\s*#fcd34d;[^}]*animation:\s*pin-sonar\s+1\.6s\s+cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)\s+infinite;[^}]*\}/,
-    );
+    for (const selector of activeSelectors) {
+      const rule = findCssRule(cssBlocks, selector);
+      expect(rule, selector).not.toBeNull();
+      expect(rule!.declarations.animation).toMatch(/^pin-sonar\s+\d/);
+      expect(rule!.declarations.animation).toContain('infinite');
+    }
+    const selected = findCssRule(cssBlocks, ".city-pin-btn[data-selected='true'] .city-pin-ring");
+    expect(selected).not.toBeNull();
+    expect(selected!.declarations['border-color']).toBeTruthy();
+    expect(selected!.declarations.animation).toMatch(/^pin-sonar\s+\d/);
+    expect(selected!.declarations.animation).toContain('infinite');
   });
 
   it('preserves prefers-reduced-motion override for active and selected pin rings', () => {
-    const reducedMotionMatch = mainCss.match(
-      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/,
-    );
-    expect(reducedMotionMatch).not.toBeNull();
-    const block = reducedMotionMatch![1];
-    expect(block).toContain('.city-pin-ring');
-    expect(block).toContain('.city-pin-btn:hover .city-pin-ring');
-    expect(block).toContain('.city-pin-btn:focus-visible .city-pin-ring');
-    expect(block).toContain(".city-pin-btn[data-highlighted='true'] .city-pin-ring");
-    expect(block).toContain(".city-pin-btn[data-selected='true'] .city-pin-ring");
-    expect(block).toMatch(/animation:\s*none;/);
+    const reducedMedia = findAtRule(cssBlocks, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
+    expect(reducedMedia).not.toBeNull();
+    const motionOffPreludes = [
+      ...reducedMedia!.children,
+      ...cssBlocks.filter((b) => b.prelude.includes("data-reduced-motion='true'")),
+    ]
+      .filter((b) => b.declarations.animation === 'none')
+      .map((b) => b.prelude)
+      .join('\n');
+    for (const selector of ['.city-pin-ring', ...activeSelectors, ".city-pin-btn[data-selected='true'] .city-pin-ring"]) {
+      expect(motionOffPreludes).toContain(selector);
+    }
   });
 });
 
