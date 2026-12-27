@@ -29,15 +29,13 @@ const RING_RADIUS = 19;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS; // ≈ 119.38
 const GRADIENT_ID = 'tempus-ring-gradient';
 
-type RingWeather = 'clear' | 'clouds' | 'fog' | 'rain' | 'snow' | 'thunderstorm';
-
-const RING_GRADIENTS: Record<RingWeather, Record<LogoTimeBand, readonly [string, string]>> = {
+const RING_GRADIENTS: Record<WeatherCondition, Record<LogoTimeBand, readonly [string, string]>> = {
   clear: {
     day: ['#FDE047', '#FB923C'],
     twilight: ['#F59E84', '#C084FC'],
     night: ['#93C5FD', '#E2E8F0'],
   },
-  clouds: {
+  cloudy: {
     day: ['#CBD5E1', '#64748B'],
     twilight: ['#D8B4FE', '#94A3B8'],
     night: ['#CBD5E1', '#64748B'],
@@ -74,8 +72,7 @@ export function resolveRingGradient(
   condition: WeatherCondition,
   band: LogoTimeBand,
 ): readonly [string, string] {
-  const weather: RingWeather = condition === 'cloudy' ? 'clouds' : condition;
-  return RING_GRADIENTS[weather][band];
+  return RING_GRADIENTS[condition][band];
 }
 
 /**

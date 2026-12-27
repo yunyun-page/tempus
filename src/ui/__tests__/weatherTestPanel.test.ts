@@ -153,11 +153,12 @@ function createHarness() {
     lastOverride = next;
   });
   const onTriggerLightning = vi.fn();
+  const onOpenChange = vi.fn();
 
   const panel = new WeatherTestPanel(
     container as unknown as HTMLElement,
     toggleBtn as unknown as HTMLElement,
-    { onChangeOverride, onTriggerLightning },
+    { onChangeOverride, onTriggerLightning, onOpenChange },
   );
 
   return {
@@ -167,6 +168,7 @@ function createHarness() {
     fakeDocument,
     onChangeOverride,
     onTriggerLightning,
+    onOpenChange,
     getLastOverride: () => lastOverride,
   };
 }
@@ -174,6 +176,23 @@ function createHarness() {
 describe('WeatherTestPanel', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('reports open-state transitions through openState and onOpenChange', () => {
+    const { panel, onOpenChange } = createHarness();
+    expect(panel.openState).toBe(false);
+
+    panel.toggle(true);
+    expect(panel.openState).toBe(true);
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+
+    panel.toggle(true);
+    expect(onOpenChange).toHaveBeenCalledTimes(1);
+
+    panel.toggle(false);
+    expect(panel.openState).toBe(false);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
   });
 
   // From PR #10: container aria-label must be localized even while closed.

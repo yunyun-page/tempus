@@ -16,8 +16,6 @@ export interface I18nPack {
   tempGridLabel: string;
   weatherConditionGridLabel: string;
   precipLabel: string;
-  rainLabel: string;
-  snowLabel: string;
   syncLive: (timeStr: string) => string;
   syncCached: (timeStr: string) => string;
   dataSourceLabel: string;
@@ -110,8 +108,6 @@ export const I18N: Record<Lang, I18nPack> = {
     tempGridLabel: '기온',
     weatherConditionGridLabel: '상태',
     precipLabel: '강수',
-    rainLabel: '강우',
-    snowLabel: '강설',
     syncLive: (t) => `실시간 · ${t} 동기화`,
     syncCached: (t) => `저장됨 · ${t} 동기화`,
     dataSourceLabel: '날씨 데이터: Open-Meteo (CC BY 4.0) · 역지오코딩: BigDataCloud · IP 위치: GeoJS',
@@ -214,8 +210,6 @@ export const I18N: Record<Lang, I18nPack> = {
     tempGridLabel: 'Temp',
     weatherConditionGridLabel: 'Condition',
     precipLabel: 'Precip',
-    rainLabel: 'Rain',
-    snowLabel: 'Snow',
     syncLive: (t) => `LIVE · Synced ${t}`,
     syncCached: (t) => `CACHED · Synced ${t}`,
     dataSourceLabel: 'Weather data: Open-Meteo (CC BY 4.0) · Reverse geocoding: BigDataCloud · IP location: GeoJS',

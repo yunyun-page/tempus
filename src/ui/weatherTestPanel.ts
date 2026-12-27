@@ -76,6 +76,7 @@ function syncSliderReadout(
 export interface WeatherTestCallbacks {
   onChangeOverride: (override: WeatherOverride | null) => void;
   onTriggerLightning: () => void;
+  onOpenChange?: (open: boolean) => void;
 }
 
 const CONDITIONS: readonly WeatherCondition[] = [
@@ -160,7 +161,10 @@ export class WeatherTestPanel {
   private refs: PanelDomRefs | null = null;
   private lang: Lang = 'ko';
   private override: WeatherOverride | null = null;
-  private previewing = false;
+
+  public get openState(): boolean {
+    return this.isOpen;
+  }
 
   constructor(
     container: HTMLElement,
@@ -198,16 +202,14 @@ export class WeatherTestPanel {
     } else if (hadFocusInside) {
       this.toggleBtn.focus({ preventScroll: true });
     }
+    if (nextOpen !== wasOpen) {
+      this.callbacks.onOpenChange?.(nextOpen);
+    }
   }
 
-  public update(
-    lang: Lang,
-    override: WeatherOverride | null,
-    previewing = false,
-  ): void {
+  public update(lang: Lang, override: WeatherOverride | null): void {
     this.lang = lang;
     this.override = override;
-    this.previewing = previewing;
     this.container.setAttribute('aria-label', I18N[lang].testPanelTitle);
     if (this.isOpen) {
       if (!this.mounted) {
@@ -601,7 +603,7 @@ export class WeatherTestPanel {
     const activeCondition = this.override?.condition ?? null;
     const activeIntensity = this.override?.intensity ?? 'moderate';
     const intensityDisabled = activeCondition === 'clear';
-    const isLive = this.override === null && !this.previewing;
+    const isLive = this.override === null;
     const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
     let lostFocus = false;
 
