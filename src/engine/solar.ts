@@ -352,22 +352,6 @@ export function getSolarPosition(date: Date, lat: number, lon: number): SolarPos
   return { elevationDeg, azimuthDeg };
 }
 
-/**
- * Simplified NOAA solar elevation angle in degrees (-90..+90)
- * given UTC date, latitude (deg), and longitude (deg).
- */
-export function getSolarElevationDeg(date: Date, lat: number, lon: number): number {
-  return getSolarPosition(date, lat, lon).elevationDeg;
-}
-
-/**
- * Solar azimuth in degrees clockwise from north (0=N, 90=E, 180=S, 270=W),
- * using the same simplified NOAA model as the elevation calculation.
- */
-export function getSolarAzimuthDeg(date: Date, lat: number, lon: number): number {
-  return getSolarPosition(date, lat, lon).azimuthDeg;
-}
-
 const SYNODIC_DAYS = 29.530588853;
 /** Known new moon reference: 2000-01-06 18:14 UTC. */
 const NEW_MOON_EPOCH_MS = Date.UTC(2000, 0, 6, 18, 14);

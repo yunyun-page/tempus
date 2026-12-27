@@ -18,6 +18,7 @@ import { overcastFor, type WeatherCondition, type WeatherIntensity } from '../sk
 import { getMoonPhase } from '../solar';
 import { createSkyMaterial } from './skyShader';
 import { createCloudMaterial } from './cloudShader';
+import { clamp01 } from './shaderCommon';
 import { createCloudNoiseLut } from './cloudNoiseLut';
 import { WeatherSystem } from './weatherSystem';
 import { WindSystem } from './windSystem';
@@ -84,10 +85,6 @@ export interface CloudOpacityStep {
   targetOpacity: number;
   opacity: number;
   visible: boolean;
-}
-
-function clamp01(v: number): number {
-  return Math.max(0, Math.min(1, v));
 }
 
 /**

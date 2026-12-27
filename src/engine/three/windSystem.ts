@@ -1,4 +1,5 @@
 import { Vector2 } from 'three';
+import { clamp01 } from './shaderCommon';
 
 /**
  * Central wind controller shared by every weather layer. The target wind
@@ -26,10 +27,6 @@ export interface WindFrame {
   fogClock: number;
   /** Non-linearly compressed visual speed (cloud drift), ratio-capped. */
   visualSpeed: number;
-}
-
-function clamp01(v: number): number {
-  return Math.max(0, Math.min(1, v));
 }
 
 export class WindSystem {

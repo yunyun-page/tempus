@@ -1,6 +1,7 @@
 import { ShaderMaterial, type DataTexture, type IUniform } from 'three';
 import { MOUSE_DISPLACE_GLSL } from './glslNoise';
 import { createCloudNoiseLut } from './cloudNoiseLut';
+import { QUAD_VERTEX_SHADER } from './shaderCommon';
 
 /**
  * Perspective cloud deck: screen rays are intersected with overhead cloud
@@ -11,18 +12,6 @@ import { createCloudNoiseLut } from './cloudNoiseLut';
  * raymarching, no domain-warp aurora. Low layer drifts at full visual
  * wind speed, high veil at ~0.35x; forms evolve only gradually.
  */
-export const CLOUD_VERTEX_SHADER = /* glsl */ `
-varying vec2 vUv;
-varying vec3 vWorldDirection;
-
-void main() {
-  vUv = uv;
-  vec4 worldPos = modelMatrix * vec4(position, 1.0);
-  vWorldDirection = worldPos.xyz - cameraPosition;
-  gl_Position = projectionMatrix * viewMatrix * worldPos;
-}
-`;
-
 export const CLOUD_FRAGMENT_SHADER = /* glsl */ `
 varying vec2 vUv;
 varying vec3 vWorldDirection;
@@ -169,7 +158,7 @@ export function createCloudMaterial(
   noiseLut: DataTexture = createCloudNoiseLut(),
 ): ShaderMaterial {
   return new ShaderMaterial({
-    vertexShader: CLOUD_VERTEX_SHADER,
+    vertexShader: QUAD_VERTEX_SHADER,
     fragmentShader: CLOUD_FRAGMENT_SHADER,
     uniforms: {
       uNoiseLut: { value: noiseLut },

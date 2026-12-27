@@ -5,8 +5,6 @@ import {
   estimateSunAltitudeDeg,
   getLocalTimeParts,
   getMoonPhase,
-  getSolarAzimuthDeg,
-  getSolarElevationDeg,
   getSolarPosition,
 } from '../solar';
 
@@ -57,17 +55,17 @@ describe('solar utilities', () => {
   it('computes a high solar elevation at summer noon and a negative one at midnight (Seoul)', () => {
     const noonKst = new Date('2026-06-21T03:00:00Z'); // 12:00 KST
     const midnightKst = new Date('2026-06-21T15:00:00Z'); // 00:00 KST next day
-    expect(getSolarElevationDeg(noonKst, 37.5665, 126.978)).toBeGreaterThan(40);
-    expect(getSolarElevationDeg(midnightKst, 37.5665, 126.978)).toBeLessThan(0);
+    expect(getSolarPosition(noonKst, 37.5665, 126.978).elevationDeg).toBeGreaterThan(40);
+    expect(getSolarPosition(midnightKst, 37.5665, 126.978).elevationDeg).toBeLessThan(0);
   });
 
   it('computes solar azimuth sweeping east -> south -> west (Seoul)', () => {
     const morning = new Date('2026-06-21T00:00:00Z'); // 09:00 KST
     const noon = new Date('2026-06-21T03:00:00Z'); // 12:00 KST
     const evening = new Date('2026-06-21T06:00:00Z'); // 15:00 KST
-    const azMorning = getSolarAzimuthDeg(morning, 37.5665, 126.978);
-    const azNoon = getSolarAzimuthDeg(noon, 37.5665, 126.978);
-    const azEvening = getSolarAzimuthDeg(evening, 37.5665, 126.978);
+    const azMorning = getSolarPosition(morning, 37.5665, 126.978).azimuthDeg;
+    const azNoon = getSolarPosition(noon, 37.5665, 126.978).azimuthDeg;
+    const azEvening = getSolarPosition(evening, 37.5665, 126.978).azimuthDeg;
     expect(azNoon).toBeGreaterThan(150);
     expect(azNoon).toBeLessThan(210);
     expect(azMorning).toBeLessThan(azNoon);
@@ -75,21 +73,6 @@ describe('solar utilities', () => {
     for (const az of [azMorning, azNoon, azEvening]) {
       expect(az).toBeGreaterThanOrEqual(0);
       expect(az).toBeLessThan(360);
-    }
-  });
-
-  it('computes identical elevation and azimuth via getSolarPosition', () => {
-    const cases: Array<[Date, number, number]> = [
-      [new Date('2026-06-21T00:00:00Z'), 37.5665, 126.978], // Seoul morning
-      [new Date('2026-06-21T03:00:00Z'), 37.5665, 126.978], // Seoul summer noon
-      [new Date('2026-06-21T15:00:00Z'), 37.5665, 126.978], // Seoul midnight
-      [new Date('2026-12-21T17:00:00Z'), 40.7128, -74.006], // New York winter noon
-      [new Date('2026-03-20T01:30:00Z'), -33.8688, 151.2093], // Sydney equinox
-    ];
-    for (const [date, lat, lon] of cases) {
-      const pos = getSolarPosition(date, lat, lon);
-      expect(pos.elevationDeg).toBe(getSolarElevationDeg(date, lat, lon));
-      expect(pos.azimuthDeg).toBe(getSolarAzimuthDeg(date, lat, lon));
     }
   });
 
