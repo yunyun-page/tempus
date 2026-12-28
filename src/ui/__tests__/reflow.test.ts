@@ -17,6 +17,7 @@ describe('HUD vertical reflow layout (WCAG 2.2 SC 1.4.10)', () => {
     expect(classes).toContain('overflow-x-hidden');
     expect(classes).toContain('overflow-y-auto');
     expect(classes).not.toContain('overflow-hidden');
+    expect(classes).not.toContain('select-none');
     expect(classes).not.toContain('min-h-screen');
   });
 
@@ -130,5 +131,31 @@ describe('HUD vertical reflow layout (WCAG 2.2 SC 1.4.10)', () => {
     const stripClasses = elementClasses(indexHtml, 'div', 'id="hud-forecast-strip"');
     expect(stripClasses).toContain('hud-forecast-strip');
     expect(stripClasses!.some((cls) => cls.startsWith('overflow-x'))).toBe(false);
+  });
+
+  it('uses a 3-column forecast and 44px targets on narrow screens', () => {
+    const narrowForecast = findCssRule(
+      cssBlocks,
+      '.hud-forecast-strip',
+      /@media\s*\(max-width:\s*639px\)/,
+    );
+    expect(narrowForecast?.declarations['grid-template-columns']).toBe(
+      'repeat(3, minmax(0, 1fr))',
+    );
+
+    const touchTargets = findCssRule(
+      cssBlocks,
+      '.forecast-chip',
+      /@media\s*\(pointer:\s*coarse\)/,
+    );
+    expect(touchTargets?.declarations['min-width']).toBe('var(--touch-target-min)');
+    expect(touchTargets?.declarations['min-height']).toBe('var(--touch-target-min)');
+  });
+
+  it('keeps a 2px focus indicator on simulation controls', () => {
+    const chipFocus = findCssRule(cssBlocks, '.test-chip-btn:focus-visible');
+    expect(chipFocus?.declarations.outline).toBe(
+      'var(--focus-ring-width) solid var(--panel-focus-ring)',
+    );
   });
 });
