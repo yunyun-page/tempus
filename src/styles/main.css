@@ -4,6 +4,11 @@
   --font-sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui,
     sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --control-target-min: 24px;
+  --touch-target-min: 44px;
+  --focus-ring-width: 2px;
+  --panel-accent: #7dd3fc;
+  --panel-focus-ring: #7dd3fc;
 }
 
 html {
@@ -11,6 +16,7 @@ html {
   background-color: #04060f;
   margin: 0;
   padding: 0;
+  scroll-padding-top: 5rem;
 }
 
 body {
@@ -27,13 +33,20 @@ body {
 /* Adaptive Ink Tokens based on live sky luminance (bezel-less UI: no fill,
    border or rounded chrome anywhere, state is shown by a text indicator) */
 body[data-sky-tone='dark'] {
-  --ink-primary: rgba(244, 248, 255, 0.96);
-  --ink-secondary: rgba(236, 244, 255, 0.92);
-  --ink-muted: rgba(232, 240, 252, 0.88);
+  --ink-primary: #f4f8ff;
+  --ink-secondary: rgba(236, 244, 255, 0.96);
+  --ink-muted: rgba(232, 240, 252, 0.94);
+  --hud-meta-ink: rgba(248, 250, 252, 0.92);
+  --hud-label-ink: rgba(248, 250, 252, 0.94);
+  --hud-value-ink: #f8fafc;
+  --hud-divider: rgba(255, 255, 255, 0.28);
+  --forecast-border: rgba(255, 255, 255, 0.2);
+  --forecast-hover-border: rgba(255, 255, 255, 0.42);
+  --control-divider: rgba(255, 255, 255, 0.24);
   --accent-glow: #7dd3fc;
   --control-ink-active: #f8fafc;
-  --control-ink-auto: rgba(248, 250, 252, 0.82);
-  --control-ink-off: rgba(226, 236, 248, 0.82);
+  --control-ink-auto: rgba(248, 250, 252, 0.9);
+  --control-ink-off: rgba(226, 236, 248, 0.9);
   --control-active-bg: rgba(255, 255, 255, 0.12);
   --control-hover-bg: rgba(255, 255, 255, 0.08);
   --control-focus-ring: #7dd3fc;
@@ -48,13 +61,20 @@ body[data-sky-tone='dark'] {
 }
 
 body[data-sky-tone='light'] {
-  --ink-primary: rgba(15, 23, 42, 0.92);
-  --ink-secondary: rgba(30, 41, 59, 0.8);
-  --ink-muted: rgba(51, 65, 85, 0.72);
+  --ink-primary: #0f172a;
+  --ink-secondary: rgba(15, 23, 42, 0.9);
+  --ink-muted: rgba(15, 23, 42, 0.82);
+  --hud-meta-ink: rgba(15, 23, 42, 0.88);
+  --hud-label-ink: rgba(15, 23, 42, 0.86);
+  --hud-value-ink: #0f172a;
+  --hud-divider: rgba(15, 23, 42, 0.28);
+  --forecast-border: rgba(15, 23, 42, 0.24);
+  --forecast-hover-border: rgba(15, 23, 42, 0.48);
+  --control-divider: rgba(15, 23, 42, 0.24);
   --accent-glow: #0284c7;
-  --control-ink-active: rgba(15, 23, 42, 0.94);
-  --control-ink-auto: rgba(15, 23, 42, 0.8);
-  --control-ink-off: rgba(30, 41, 59, 0.68);
+  --control-ink-active: rgba(15, 23, 42, 0.96);
+  --control-ink-auto: rgba(15, 23, 42, 0.88);
+  --control-ink-off: rgba(30, 41, 59, 0.82);
   --control-active-bg: rgba(15, 23, 42, 0.12);
   --control-hover-bg: rgba(15, 23, 42, 0.08);
   --control-focus-ring: #0369a1;
@@ -103,21 +123,13 @@ body[data-sky-tone='light'] .hero-readable {
   font-weight: 400;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.82);
-}
-
-body[data-sky-tone='light'] .hud-meta-line {
-  color: rgba(15, 23, 42, 0.76);
+  color: var(--hud-meta-ink);
 }
 
 .hud-divider {
   height: 1px;
   margin: 20px 0;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.03));
-}
-
-body[data-sky-tone='light'] .hud-divider {
-  background: linear-gradient(90deg, rgba(15, 23, 42, 0.22), rgba(15, 23, 42, 0.03));
+  background: linear-gradient(90deg, var(--hud-divider), transparent);
 }
 
 .weather-mini-grid {
@@ -136,15 +148,11 @@ body[data-sky-tone='light'] .hud-divider {
 
 .weather-mini-label {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.86);
-}
-
-body[data-sky-tone='light'] .weather-mini-label {
-  color: rgba(15, 23, 42, 0.72);
+  color: var(--hud-label-ink);
 }
 
 .weather-mini-value {
@@ -152,11 +160,7 @@ body[data-sky-tone='light'] .weather-mini-label {
   font-size: 15.5px;
   font-weight: 500;
   line-height: 1.25;
-  color: #f8fafc;
-}
-
-body[data-sky-tone='light'] .weather-mini-value {
-  color: rgba(15, 23, 42, 0.92);
+  color: var(--hud-value-ink);
 }
 
 .weather-mini-icon {
@@ -192,14 +196,14 @@ body[data-sky-tone='light'] .weather-mini-value {
 }
 
 .weather-detail-grid .weather-mini-label {
-  font-size: 10.5px;
+  font-size: 11px;
 }
 
 .weather-detail-grid .weather-mini-value {
-  font-size: 13.5px;
+  font-size: 14px;
 }
 
-/* Hourly forecast strip: fixed 6-column non-scrolling grid (Now + next 5 hours) */
+/* Hourly forecast strip: non-scrolling grid (6 columns desktop, 3 on narrow screens) */
 .hud-forecast-region {
   margin-top: 18px;
   min-width: 0;
@@ -216,15 +220,11 @@ body[data-sky-tone='light'] .weather-mini-value {
 
 .hud-forecast-title {
   margin: 0;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(248, 250, 252, 0.86);
-}
-
-body[data-sky-tone='light'] .hud-forecast-title {
-  color: rgba(15, 23, 42, 0.72);
+  color: var(--hud-label-ink);
 }
 
 .hud-forecast-hint {
@@ -256,11 +256,11 @@ body[data-sky-tone='light'] .hud-forecast-title {
   min-width: 0;
   padding: 9px 2px 8px;
   border: none;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid var(--forecast-border);
   border-radius: 0;
   background: transparent;
-  color: #f8fafc;
-  font-size: 11px;
+  color: var(--hud-value-ink);
+  font-size: 12px;
   font-weight: 400;
   line-height: 1.2;
   cursor: pointer;
@@ -270,36 +270,22 @@ body[data-sky-tone='light'] .hud-forecast-title {
     background-color 0.16s ease;
 }
 
-body[data-sky-tone='light'] .forecast-chip {
-  border-bottom-color: rgba(15, 23, 42, 0.14);
-  color: rgba(15, 23, 42, 0.92);
-}
-
 .forecast-chip:hover,
 .forecast-chip:focus-visible {
-  background: rgba(255, 255, 255, 0.06);
-  border-bottom-color: rgba(255, 255, 255, 0.3);
-}
-
-body[data-sky-tone='light'] .forecast-chip:hover,
-body[data-sky-tone='light'] .forecast-chip:focus-visible {
-  background: rgba(15, 23, 42, 0.06);
-  border-bottom-color: rgba(15, 23, 42, 0.32);
+  background: var(--control-hover-bg);
+  border-bottom-color: var(--forecast-hover-border);
 }
 
 .forecast-chip:focus-visible {
-  outline: 1px solid var(--control-focus-ring);
+  outline: var(--focus-ring-width) solid var(--control-focus-ring);
   outline-offset: 2px;
 }
 
 .forecast-chip[data-selected='true'] {
   border-bottom-color: var(--accent-glow);
-  color: #ffffff;
-}
-
-body[data-sky-tone='light'] .forecast-chip[data-selected='true'] {
-  border-bottom-color: var(--accent-glow);
-  color: rgba(15, 23, 42, 0.96);
+  background: var(--control-active-bg);
+  color: var(--hud-value-ink);
+  font-weight: 600;
 }
 
 .forecast-chip-now {
@@ -309,7 +295,7 @@ body[data-sky-tone='light'] .forecast-chip[data-selected='true'] {
 .forecast-chip-hour {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  opacity: 0.88;
+  opacity: 0.94;
 }
 
 .forecast-chip-icon {
@@ -319,18 +305,14 @@ body[data-sky-tone='light'] .forecast-chip[data-selected='true'] {
 }
 
 .forecast-chip-temp {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .forecast-chip-pop {
-  font-size: 10px;
-  color: #7dd3fc;
-}
-
-body[data-sky-tone='light'] .forecast-chip-pop {
-  color: #0369a1;
+  font-size: 11px;
+  color: var(--accent-glow);
 }
 
 /* Unlayered rules above outrank Tailwind's layered `.hidden` utility. */
@@ -352,14 +334,6 @@ body[data-sky-tone='light'] .forecast-chip-pop {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px 16px;
-  }
-}
-
-/* Short viewports (e.g., 320x256 at 400% zoom): un-fix the sticky header
-   so it does not obscure scrolled HUD content (WCAG 2.2 Technique C34). */
-@media (max-height: 420px) {
-  #app-header {
-    position: relative;
   }
 }
 
@@ -392,7 +366,7 @@ body[data-sky-tone='light'] .forecast-chip-pop {
 
 .hub-brand-link:focus-visible,
 .service-brand-link:focus-visible {
-  outline: 2px solid var(--accent-glow);
+  outline: var(--focus-ring-width) solid var(--control-focus-ring);
   outline-offset: 2px;
 }
 
@@ -518,10 +492,15 @@ body[data-sky-tone='light'] .hub-glow {
   transform: scale(0.985);
 }
 
+#lang-switcher-group {
+  gap: 8px;
+}
+
 /* Bezel-less indicator trigger (yunyun.page style, used by every control):
    transparent, borderless, square; hover/active/expanded lights the label
    and expands the small indicator bar beneath it */
 .obs-trigger-btn {
+  min-height: var(--control-target-min);
   color: var(--ink-muted);
   background: transparent;
   border: none;
@@ -530,7 +509,7 @@ body[data-sky-tone='light'] .hub-glow {
 }
 
 .obs-trigger-btn:focus-visible {
-  outline: 2px solid var(--accent-glow);
+  outline: var(--focus-ring-width) solid var(--control-focus-ring);
   outline-offset: 2px;
 }
 
@@ -617,6 +596,8 @@ body[data-sky-tone='light'] .hub-glow {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: var(--control-target-min);
+  min-height: var(--control-target-min);
   padding: 5px 6px;
   border: none;
   border-radius: 6px;
@@ -636,7 +617,7 @@ body[data-sky-tone='light'] .hub-glow {
 
 .chrome-icon-btn:focus-visible,
 #app-footer .obs-trigger-btn:focus-visible {
-  outline: 2px solid var(--control-focus-ring);
+  outline: var(--focus-ring-width) solid var(--control-focus-ring);
   outline-offset: 2px;
 }
 
@@ -662,11 +643,7 @@ body[data-sky-tone='light'] .hub-glow {
   width: 1px;
   height: 14px;
   flex-shrink: 0;
-  background: rgba(255, 255, 255, 0.14);
-}
-
-body[data-sky-tone='light'] .control-divider {
-  background: rgba(15, 23, 42, 0.16);
+  background: var(--control-divider);
 }
 
 /* Unified state badges/dots for toggle buttons */
@@ -957,7 +934,7 @@ body[data-idle-hidden='true'] * {
   pointer-events: auto;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  outline: 2px solid var(--accent-glow);
+  outline: var(--focus-ring-width) solid var(--control-focus-ring);
   outline-offset: 2px;
 }
 
@@ -1038,7 +1015,8 @@ body[data-sky-tone='light'] #app-update-toast {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 24px;
+  min-width: var(--control-target-min);
+  min-height: 28px;
   padding: 4px 6px;
   border-radius: 0;
   background: transparent;
@@ -1048,13 +1026,13 @@ body[data-sky-tone='light'] #app-update-toast {
 }
 
 .swatch-chip:focus-visible {
-  outline: 2px solid var(--accent-glow);
+  outline: var(--focus-ring-width) solid var(--control-focus-ring);
   outline-offset: 2px;
 }
 
 .swatch-chip:hover,
 .swatch-chip:focus-visible {
-  background: rgba(255, 255, 255, 0.08);
+  background: var(--control-hover-bg);
 }
 
 .swatch-chip[data-copied='true'] {
@@ -1154,7 +1132,7 @@ html[lang='ko'] .test-panel-title {
   flex-shrink: 0;
   color: var(--panel-ink-muted);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 500;
   letter-spacing: 0.1em;
   padding: 1px 5px;
@@ -1171,7 +1149,7 @@ html[lang='ko'] .test-panel-title {
 .test-section-caption {
   color: var(--panel-ink-muted);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -1181,7 +1159,7 @@ html[lang='ko'] .test-panel-title {
 
 html[lang='ko'] .test-section-caption {
   font-family: var(--font-sans);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.01em;
   text-transform: none;
@@ -1225,9 +1203,9 @@ html[lang='ko'] .test-section-caption {
 }
 
 .test-value-readout {
-  color: #ffffff;
+  color: var(--panel-ink);
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -1236,8 +1214,9 @@ html[lang='ko'] .test-section-caption {
 
 /* Return-to-live action: quiet mono caption shown only while simulating */
 .test-live-btn {
+  min-height: 28px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -1246,7 +1225,7 @@ html[lang='ko'] .test-section-caption {
   border-bottom: 1px solid transparent;
   border-radius: 0;
   background: transparent;
-  color: #7dd3fc;
+  color: var(--panel-accent);
   cursor: pointer;
   transition:
     border-color 0.15s ease-out,
@@ -1256,7 +1235,7 @@ html[lang='ko'] .test-section-caption {
 
 html[lang='ko'] .test-live-btn {
   font-family: var(--font-sans);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0;
   text-transform: none;
@@ -1270,7 +1249,7 @@ html[lang='ko'] .test-live-btn {
 }
 
 .test-live-btn[data-active='false'] {
-  color: #7dd3fc;
+  color: var(--panel-accent);
   border-bottom-color: rgba(125, 211, 252, 0.5);
 }
 
@@ -1281,7 +1260,7 @@ html[lang='ko'] .test-live-btn {
 }
 
 .test-live-btn:focus-visible {
-  outline: 1px solid #7dd3fc;
+  outline: var(--focus-ring-width) solid var(--panel-focus-ring);
   outline-offset: 3px;
 }
 
@@ -1290,6 +1269,7 @@ html[lang='ko'] .test-live-btn {
 .test-chip-btn {
   display: block;
   width: 100%;
+  min-height: 32px;
   text-align: center;
   padding: 5px 4px 6px;
   border: none;
@@ -1297,7 +1277,7 @@ html[lang='ko'] .test-live-btn {
   border-radius: 0;
   background: transparent;
   color: var(--panel-ink-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 400;
   line-height: 1.35;
   cursor: pointer;
@@ -1315,15 +1295,15 @@ html[lang='ko'] .test-live-btn {
 }
 
 .test-chip-btn:focus-visible {
-  outline: 1px solid #7dd3fc;
+  outline: var(--focus-ring-width) solid var(--panel-focus-ring);
   outline-offset: 3px;
 }
 
 .test-chip-btn[data-active='true'] {
-  color: #ffffff;
+  color: var(--panel-ink);
   font-weight: 600;
   background: rgba(125, 211, 252, 0.12);
-  border-bottom-color: #7dd3fc;
+  border-bottom-color: var(--panel-accent);
 }
 
 .test-temp-row .test-chip-btn,
@@ -1342,20 +1322,20 @@ html[lang='ko'] .test-live-btn {
 }
 
 .test-wind-name {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.3;
 }
 
 .test-wind-meta {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: rgba(213, 222, 235, 0.82);
+  color: var(--panel-ink-muted);
   line-height: 1.2;
 }
 
 .test-wind-btn[data-active='true'] .test-wind-meta {
-  color: #7dd3fc;
+  color: var(--panel-accent);
 }
 
 /* Intensity is meaningless under clear skies */
@@ -1389,7 +1369,7 @@ html[lang='ko'] .test-live-btn {
 /* Bezel-less triggers on the always-dark globe card keep slate tones
    instead of the sky-adaptive ink tokens */
 .globe-card .obs-trigger-btn {
-  color: rgba(203, 213, 225, 0.78);
+  color: #e2e8f0;
 }
 
 .globe-card .obs-trigger-btn:hover,
@@ -1403,11 +1383,16 @@ html[lang='ko'] .test-live-btn {
 
 .city-pin-btn {
   position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transform: translate(-50%, -50%);
+  min-width: 33px;
+  min-height: 33px;
   cursor: pointer;
   background: transparent;
   border: none;
-  /* 12px padding keeps the 9px visual pin centered while giving a ~33px touch target */
+  /* Compact desktop target; touch layouts expand this to 44px. */
   padding: 12px;
   z-index: 10;
 }
@@ -1420,7 +1405,7 @@ html[lang='ko'] .test-live-btn {
 }
 
 .city-pin-btn:focus-visible {
-  outline: 2px solid #7dd3fc;
+  outline: var(--focus-ring-width) solid var(--panel-focus-ring);
   outline-offset: 2px;
 }
 
@@ -1476,7 +1461,7 @@ html[lang='ko'] .test-live-btn {
   white-space: nowrap;
   padding: 0;
   border-radius: 0;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   background: transparent;
   border: none;
@@ -1485,7 +1470,7 @@ html[lang='ko'] .test-live-btn {
     0 1px 6px rgba(2, 6, 16, 0.9),
     0 0 2px rgba(2, 6, 16, 0.7);
   pointer-events: none;
-  opacity: 0.86;
+  opacity: 0.95;
   transition: opacity 0.16s ease, transform 0.16s ease, color 0.16s ease;
 }
 
@@ -1545,14 +1530,14 @@ html[lang='ko'] .test-live-btn {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-width: 24px;
-  min-height: 36px;
+  min-width: var(--control-target-min);
+  min-height: 40px;
   padding: 6px 10px;
   border: none;
   border-radius: 0;
   background: rgba(148, 190, 232, 0.08);
-  color: rgba(226, 232, 240, 0.9);
-  font-size: 12px;
+  color: rgba(226, 232, 240, 0.96);
+  font-size: 13px;
   font-weight: 500;
   line-height: 1.25;
   text-align: left;
@@ -1589,8 +1574,8 @@ html[lang='ko'] .test-live-btn {
 }
 
 .city-pill-time {
-  font-size: 11px;
-  color: rgba(148, 163, 184, 0.92);
+  font-size: 12px;
+  color: var(--panel-ink-muted);
   flex-shrink: 0;
 }
 
@@ -1630,7 +1615,7 @@ html[lang='ko'] .test-live-btn {
 }
 
 .city-pill-btn:focus-visible {
-  outline: 2px solid #7dd3fc;
+  outline: var(--focus-ring-width) solid var(--panel-focus-ring);
   outline-offset: 2px;
 }
 
@@ -1646,6 +1631,129 @@ html[lang='ko'] .test-live-btn {
   100% {
     opacity: 0;
     transform: scale(2.4);
+  }
+}
+
+/* Keep readouts selectable while preventing accidental selection in controls. */
+.obs-trigger-btn,
+.chrome-icon-btn,
+.forecast-chip,
+.swatch-chip,
+.city-pin-btn,
+.city-pill-btn,
+.test-chip-btn,
+.test-live-btn,
+.hub-brand-link,
+.service-brand-link {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Narrow screens get a two-row header and a 3x2 forecast grid so every
+   control remains readable and touch-sized without horizontal scrolling. */
+@media (max-width: 639px) {
+  html {
+    scroll-padding-top: 8rem;
+  }
+
+  #app-header > div {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  #app-brand {
+    flex: 1 0 100%;
+  }
+
+  #app-header-controls {
+    flex: 1 0 100%;
+    justify-content: space-between;
+  }
+
+  #globe-trigger-btn {
+    flex: 1;
+  }
+
+  #hud-location-name {
+    max-width: min(180px, 42vw);
+  }
+
+  #app-footer .control-divider {
+    display: none;
+  }
+
+  .hud-forecast-region {
+    max-width: 100%;
+  }
+
+  .hud-forecast-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .weather-test-panel {
+    padding: 14px 16px;
+  }
+
+  .test-segmented {
+    gap: 8px;
+  }
+
+  /* Map pins remain keyboard/screen-reader operable; the city pill list
+     carries visible names on small maps to avoid overlapping labels. */
+  .city-pin-label {
+    display: none;
+  }
+}
+
+/* Short viewports (e.g., 320x256 at 400% zoom): un-fix the sticky header
+   so it does not obscure scrolled HUD content (WCAG 2.2 Technique C34). */
+@media (max-height: 420px) {
+  html {
+    scroll-padding-top: 0;
+  }
+
+  #app-header {
+    position: relative;
+  }
+}
+
+/* WCAG target size on desktop and 44px mobile touch targets on small or
+   coarse-pointer screens. The narrow forecast grid makes room for them. */
+@media (pointer: coarse), (max-width: 639px) {
+  .hub-brand-link,
+  .service-brand-link,
+  .obs-trigger-btn,
+  .chrome-icon-btn,
+  .swatch-chip,
+  .forecast-chip,
+  .city-pin-btn,
+  .city-pill-btn,
+  .test-chip-btn,
+  .test-live-btn,
+  #hud-data-source,
+  #manual-restore-btn {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+  }
+
+  #lang-ko-btn,
+  #lang-en-btn {
+    width: var(--touch-target-min);
+    height: var(--touch-target-min);
+  }
+
+  .chrome-icon-btn {
+    padding: 10px;
+  }
+
+  .test-chip-btn {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .test-wind-btn {
+    min-height: 52px;
   }
 }
 
