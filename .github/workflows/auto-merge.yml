@@ -1,0 +1,66 @@
+name: Auto Merge
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+concurrency:
+  group: auto-merge-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  auto-merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Squash-merge eligible PR and trigger deploy
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$PR_NUMBER" ]; then
+            PR_NUMBER=$(gh pr list --state open --base main --head "$HEAD_BRANCH" --json number -q '.[0].number // empty')
+          fi
+          if [ -z "$PR_NUMBER" ]; then
+            echo "No open PR targeting main for branch $HEAD_BRANCH"
+            exit 0
+          fi
+
+          PR_JSON=$(gh pr view "$PR_NUMBER" --json state,isDraft,baseRefName,headRefOid,mergeable)
+          STATE=$(echo "$PR_JSON" | jq -r '.state')
+          IS_DRAFT=$(echo "$PR_JSON" | jq -r '.isDraft')
+          BASE_REF=$(echo "$PR_JSON" | jq -r '.baseRefName')
+          HEAD_OID=$(echo "$PR_JSON" | jq -r '.headRefOid')
+          MERGEABLE=$(echo "$PR_JSON" | jq -r '.mergeable')
+
+          if [ "$STATE" != "OPEN" ] || [ "$IS_DRAFT" = "true" ] || [ "$BASE_REF" != "main" ]; then
+            echo "Skipping PR #$PR_NUMBER (state=$STATE, isDraft=$IS_DRAFT, base=$BASE_REF)"
+            exit 0
+          fi
+          if [ "$HEAD_OID" != "$HEAD_SHA" ]; then
+            echo "Skipping PR #$PR_NUMBER (stale head SHA: $HEAD_OID != $HEAD_SHA)"
+            exit 0
+          fi
+          if [ "$MERGEABLE" = "CONFLICTING" ]; then
+            echo "Skipping PR #$PR_NUMBER (merge conflict)"
+            exit 0
+          fi
+
+          gh pr merge "$PR_NUMBER" --squash
+          gh workflow run deploy.yml --ref main
